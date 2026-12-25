@@ -226,13 +226,14 @@ export function gameRating(list, turn, elo) {
   const a = accuracy(list, turn), n = list.filter(r => r.turn === turn && r.kind !== 'book').length; if (a == null || n < 8) return null;
   const v = elo > 0 ? elo + 16.6 * (a - 63.3 - .0099 * elo) : 16.6 * a - 154; return Math.max(100, Math.min(3000, Math.round(v / 50) * 50));
 }
+const words = (r, san) => `${san} (${say(new Chess(r.before).move(san))})`;
 /** Главное по партии: переломный момент, повторяющиеся ошибки, что тренировать */
 export function summary(list, me) {
   const my = list.filter(r => r.turn === me), bad = my.filter(r => ['mistake', 'miss', 'blunder'].includes(r.kind)), P = [], n = r => Math.ceil((r.ply + (list[0].turn === 'b' ? 1 : 0)) / 2), end = list.at(-1);
   if (end.mate) P.push(end.turn === me ? 'Ты поставил мат, красавчик.' : 'Партия закончилась матом тебе.');
   const hung = my.filter(r => r.hung && VAL[r.hung] >= 3 && r.kind !== 'inaccuracy'), mates = my.filter(r => r.missMate), takes = my.filter(r => r.missTake && !r.missMate), tac = my.filter(r => r.missTactic && !r.missMate && !r.missTake), times = k => `${k} ${plural(k, 'раз', 'раза', 'раз')}`, where = a => ` (ход ${[...new Set(a.map(n))].slice(0, 5).join(', ')})`;
-  const turn = [...bad].filter(r => r.win > .4).sort((a, b) => b.loss - a.loss)[0]; if (turn) P.push(`Самый дорогой момент: ${n(turn)}-й ход, ${turn.san}. Лучше было ${turn.bestSan}.`);
+  const turn = [...bad].filter(r => r.win > .4).sort((a, b) => b.loss - a.loss)[0]; if (turn) P.push(`Самый дорогой момент: ${n(turn)}-й ход, ${words(turn, turn.san)}. Лучше было ${words(turn, turn.bestSan)}.`);
   const T = [[hung.length * 3, `Фигуры под боем: ${times(hung.length)}${where(hung)}. Перед каждым ходом спрашивай себя: «Что у меня сейчас могут съесть бесплатно?» Одна эта привычка даст больше всего.`], [mates.length * 3, `Мат был на доске, но ты его не сыграл: ${times(mates.length)}${where(mates)}. Сначала смотри все шахи, потом всё остальное.`], [takes.length * 2, `Не забрал то, что отдавали: ${times(takes.length)}${where(takes)}. После хода соперника проверяй, не осталось ли у него что-то без защиты.`], [tac.length, `Пропустил тактику: ${times(tac.length)}${where(tac)}. Лечится задачами на вилки и связки, минут десять в день.`]].filter(t => t[0]).sort((a, b) => b[0] - a[0]).slice(0, 3);
-  P.push(...T.map(t => t[1])); const star = my.find(r => r.kind === 'brilliant') || my.find(r => r.kind === 'great'); if (star) P.push(`Гордость партии: ${star.san} на ${n(star)}-м ходу.`);
+  P.push(...T.map(t => t[1])); const star = my.find(r => r.kind === 'brilliant') || my.find(r => r.kind === 'great'); if (star) P.push(`Гордость партии: ${n(star)}-й ход, ${words(star, star.san)}.`);
   if (!bad.length) P.push('Серьёзных ошибок нет вообще. Кто ты и куда дел настоящего игрока?'); P.push('Жми «Важный», чтобы пройтись только по ключевым моментам.'); return P;
 }

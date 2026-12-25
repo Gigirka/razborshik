@@ -1,6 +1,6 @@
 import { Chess } from '../vendor/chess.js';
-import { evaluate, reset, phone } from './engine.js';
-import { review, terminal, whiteEval, accuracy, gameRating, summary, KINDS } from './brain.js';
+import { evaluate, reset, phone } from './engine.js?v=my3md6mm';
+import { review, terminal, whiteEval, accuracy, gameRating, summary, KINDS } from './brain.js?v=my3md6mm';
 const $ = s => document.querySelector(s), el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k); return e; };
 const store = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { Object.keys(localStorage).filter(x => x.startsWith('rec:')).slice(0, 20).forEach(x => localStorage.removeItem(x)); } } };
 const DEPTH = phone ? 14 : 18, DEEP = phone ? 18 : 23;
@@ -16,7 +16,7 @@ async function locked() {
   const k = store.get('key'); if (!k || !globalThis.crypto?.subtle) return null;
   const raw = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
   try {
-    const r = await fetch('voice.bin'); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()), key = await crypto.subtle.importKey('raw', raw(k), 'AES-GCM', false, ['decrypt']);
+    const r = await fetch('voice.bin?v=my3md6mm'); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()), key = await crypto.subtle.importKey('raw', raw(k), 'AES-GCM', false, ['decrypt']);
     const v = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12))));
     return Object.fromEntries(Object.entries(v).map(([n, a]) => [n, a.map(t => URL.createObjectURL(new Blob([raw(t)], { type: 'audio/mpeg' })))]));
   } catch { return null; }
@@ -127,12 +127,14 @@ function draw() {
 }
 const icon = k => { const e = el('span', { className: 'ic', textContent: KINDS[k][0] }); e.style.background = KINDS[k][2]; return e; };
 const para = (t, c = '') => el('p', { textContent: t, className: c });
+// «26-й ход» в сводке можно нажать и сразу попасть на него
+const moment = t => { const n = t.match(/(\d+)-й ход/)?.[1], r = n && G.list.find(r => r.turn === G.me && r.before.split(' ')[5] === n); if (!r) return para(t); const b = el('button', { className: 'line', textContent: t + ' Показать ▶' }); b.onclick = () => go(r.ply); return b; };
 const judge = () => { const v = verdict(extra); return v ? [el('p', { className: 'judge' }, icon(v[0]), `${extra.moves[extra.at - 1].san}: ${KINDS[v[0]][1].toLowerCase()}. ${v[1]}`)] : []; };
 function coach(r, rec, fen) {
   const B = $('#bubble'); B.scrollTop = 0;
   if (extra) { const v = rec && whiteEval(rec, fen.split(' ')[1]); return B.replaceChildren(el('h2', {}, extra.title, ...(v ? [el('span', { textContent: v.text })] : [])), para(extra.moves.slice(0, extra.at).map(m => m.san).join(' ') || 'Ходи фигурами за обе стороны, я оценю каждый ход. Соперником может сходить движок.'), ...judge(), ...(rec ? rec.over ? [para('Партия здесь окончена.')] : [para('Лучшие ходы сейчас (нажми, чтобы сыграть):'), ...rec.lines.filter(l => l.pv[0]).map(l => { const b = el('button', { className: 'line' }, el('b', { textContent: whiteEval({ lines: [l] }, fen.split(' ')[1]).text }), sans(fen, l.pv)); b.onclick = () => play(uciMove(fen, l.pv[0])); return b; })] : [para('Считаю позицию...')])); }
   if (!G.list) return B.replaceChildren(para('Смотрю партию. Листать ходы можно уже сейчас, объяснения появятся, когда досчитаю.'));
-  if (!ply) { const s = summary(G.list, G.me); return B.replaceChildren(el('h2', { textContent: 'Главное по партии' }), ...s.map(t => para(t)), ...(e => e ? [para(`Сыграл ты на ${level(e)}. Это прикидка по одной партии: насколько точнее или грязнее обычного для своего рейтинга.`)] : [])(rate(G.me))); }
+  if (!ply) { const s = summary(G.list, G.me); return B.replaceChildren(el('h2', { textContent: 'Главное по партии' }), ...s.map(moment), ...(e => e ? [para(`Сыграл ты на ${level(e)}. Это прикидка по одной партии: насколько точнее или грязнее обычного для своего рейтинга.`)] : [])(rate(G.me))); }
   const v = whiteEval(rec, fen.split(' ')[1]); B.replaceChildren(el('h2', {}, icon(r.kind), `${r.san}: ${KINDS[r.kind][1].toLowerCase()}`, el('span', { textContent: r.mate ? '#' : v.text })), ...r.text.main.map(t => para(t)), ...(r.text.joke ? [para(r.text.joke, 'joke')] : []));
 }
 
