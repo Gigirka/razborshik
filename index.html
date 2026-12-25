@@ -5,7 +5,7 @@
 <main id="home">
   <h1><img src="pieces/wN.svg" alt="">Разборщик</h1>
   <form id="who"><input id="nick" placeholder="Ник на Chess.com" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Ник на Chess.com"><button class="go">Показать партии</button></form>
-  <p id="msg" role="status"></p><div id="games"></div><button id="more" class="plain" hidden>Показать месяц раньше</button>
+  <p id="msg" role="status"></p><button id="fresh" class="plain" hidden>⟳ Проверить новые</button><div id="games"></div><button id="more" class="plain" hidden>Показать месяц раньше</button>
   <details><summary>Вставить партию текстом (PGN)</summary><textarea id="pgn" rows="5" aria-label="PGN партии"></textarea><button id="load" class="plain">Разобрать</button></details>
 </main>
 <main id="review" hidden>
@@ -18,9 +18,9 @@
     <header><button id="back" class="plain">← К партиям</button><span id="opening"></span><button id="sound" class="plain" aria-label="Озвучка"></button><button id="flip" class="plain" aria-label="Перевернуть доску">⇅</button></header>
     <div id="progress"><div><i></i></div><span></span></div>
     <div id="coach"><img src="pieces/bN.svg" alt=""><div id="bubble"></div></div>
-    <div id="actions"><button id="show">Показать лучший</button><button id="punish">Чем накажут</button><button id="deeper">Копнуть глубже</button><button id="leave" hidden>Вернуться к партии</button></div>
+    <div id="actions"><button id="try">🔍 Свои ходы</button><button id="show">Показать лучший</button><button id="punish">Чем накажут</button><button id="deeper" title="Пересчитать всю партию медленнее и точнее. Значки у спорных ходов могут поменяться">Пересчитать точнее</button><button id="leave" hidden>Вернуться к партии</button></div>
     <svg id="graph" viewBox="0 0 100 30" preserveAspectRatio="none"></svg>
-    <div id="scroll"><div id="report"></div><div id="moves"></div></div>
+    <div id="scroll"><div id="report"></div><p id="abc">N конь, B слон, R ладья, Q ферзь, K король, без буквы пешка. x взятие, + шах, # мат</p><div id="moves"></div></div>
     <nav><button data-go="first" aria-label="В начало">⏮</button><button data-go="prev" aria-label="Назад">◀</button><button data-go="next" aria-label="Вперёд">▶</button><button data-go="key" title="Следующий важный момент">Важный ⏭</button></nav>
   </section>
 </main>

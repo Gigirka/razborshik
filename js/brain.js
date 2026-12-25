@@ -36,14 +36,16 @@ export function terminal(c) {
 }
 
 /** Сколько очков выиграет тот, чей ход, разменами на поле sq. Связки учтены: берём только законные ходы. */
+// _moves и _makeMove - внутренности chess.js 1.4.0 (лежит в vendor): обычный moves({ verbose }) строит на каждый ход по две FEN, и разбор тянулся десятки секунд
+const alg = i => 'abcdefgh'[i & 15] + (8 - (i >> 4)), EP = 8;
 export function see(c, sq) {
-  const m = c.moves({ verbose: true }).filter(m => m.to === sq && m.captured).sort((a, b) => VAL[a.piece] - VAL[b.piece])[0];
+  const m = c._moves().filter(m => m.captured && alg(m.to) === sq).sort((a, b) => VAL[a.piece] - VAL[b.piece])[0];
   if (!m) return 0;
-  c.move(m); const v = VAL[m.captured] - see(c, sq); c.undo(); return Math.max(0, v);
+  c._makeMove(m); const v = VAL[m.captured] - see(c, sq); c._undoMove(); return Math.max(0, v);
 }
 /** Что тот, чей ход, может выгодно съесть: [{square,type,gain}] от жирного к мелкому */
 export function loot(c) {
-  const sq = [...new Set(c.moves({ verbose: true }).filter(m => m.captured && !m.isEnPassant()).map(m => m.to))];
+  const sq = [...new Set(c._moves().filter(m => m.captured && !(m.flags & EP)).map(m => alg(m.to)))];
   return sq.map(s => ({ square: s, type: c.get(s).type, gain: see(c, s) })).filter(x => x.gain > 0).sort((a, b) => b.gain - a.gain);
 }
 /** То же, но если бы сейчас ходил другой: так видно угрозы */
@@ -64,11 +66,9 @@ function walk(fen, pv, me, max = 8) {
   }
   return { moves, diff, mate: c.isCheckmate() };
 }
-export const SANRU = { N: 'К', B: 'С', R: 'Л', Q: 'Ф', K: 'Кр' };
-export const ru = san => san.replace(/[NBRQK]/g, x => SANRU[x]);
 function lineText(fen, moves) {
   let [, t, , , , n] = fen.split(' '); n = +n; const out = [];
-  moves.forEach((m, i) => { if (t === 'w') out.push(`${n}. ${ru(m.san)}`); else { out.push(i ? ru(m.san) : `${n}... ${ru(m.san)}`); n++; } t = other(t); });
+  moves.forEach((m, i) => { if (t === 'w') out.push(`${n}. ${m.san}`); else { out.push(i ? m.san : `${n}... ${m.san}`); n++; } t = other(t); });
   return out.join(' ');
 }
 const say = m => m.isKingsideCastle() ? 'короткая рокировка' : m.isQueensideCastle() ? 'длинная рокировка' : m.captured ? `${NOM[m.piece]} бьёт ${ACC[m.captured]} на ${m.to}` : `${NOM[m.piece]} на ${m.to}`;
@@ -169,7 +169,7 @@ function explain(r, x) {
           : was ? `${cap(NOM[t])} на ${hit.square} ${mine ? '' : 'у соперника '}уже ${fem(t) ? 'была' : 'был'} под ударом, а этот ход угрозу не убрал. Теперь ${can} забрать ${it(t)} ${INS[first.piece]}`
           : `После этого хода ${NOM[t]} на ${hit.square} ${fem(t) ? 'осталась' : 'остался'} без нормальной защиты. Теперь ${can} забрать ${it(t)} ${INS[first.piece]}`;
         P.push(why + '.');
-      } else if (f) P.push(`Теперь ${can} сыграть ${ru(first.san)}. Это ${f}.`);
+      } else if (f) P.push(`Теперь ${can} сыграть ${first.san}. Это ${f}.`);
       else if (first && line.diff <= -2) P.push(`Проблема видна не сразу, а через пару ходов. Сильный ответ: ${say(first)}.`);
       else if (first && top.mate === undefined) { const t = threats(first.after).find(t => t.gain >= 2); P.push(`${bl.diff >= 2 ? 'Главная беда в том, что шанс упущен' : 'Сразу ничего не теряется, но позиция становится хуже'}. Самый неприятный ответ: ${say(first)}${t ? `, с угрозой забрать ${ACC[t.type]} на ${t.square}` : first.san.includes('+') ? ', с шахом' : ''}.`); }
       if (line.diff <= -1) { const n = -line.diff; P.push(`По материалу выходит минус ${n} ${plural(n, 'очко', 'очка', 'очков')}${n >= 9 ? ', это как целый ферзь' : n >= 5 ? ', это как ладья' : n >= 3 ? ', это как конь или слон' : n === 2 ? ', это как две пешки' : ', то есть пешка'}.`); }
@@ -182,7 +182,7 @@ function explain(r, x) {
       : r.before && bm.piece === 'k' && new Chess(r.before).inCheck() ? 'на этом поле король прячется от шаха надёжнее всего' : saved ? `${NOM[bm.piece]} ${fem(bm.piece) ? 'уходила' : 'уходил'} из-под удара` : bl.diff >= 2 ? `через пару ходов это выигрывает материал (плюс ${bl.diff})` : bm.isKingsideCastle() || bm.isQueensideCastle() ? 'король прячется в безопасность, а ладья входит в игру'
       : hungBefore[0] && !loot(d).some(h => h.square === hungBefore[0].square) ? `так ${NOM[hungBefore[0].type]} на ${hungBefore[0].square} больше не ${fem(hungBefore[0].type) ? 'потерялась' : 'потерялся'} бы` : d.inCheck() ? 'шах заставляет соперника защищаться, и темп остаётся за тобой' : 'nbrq'.includes(bm.piece) && /[18]/.test(bm.from[1]) ? 'ещё одна фигура входит в игру' : bm.captured ? 'размен здесь выгоден' : (() => { const t = threats(bm.after).find(t => t.gain >= 2); return t ? `появляется угроза забрать ${ACC[t.type]} на ${t.square}` : null; })() || (bm.piece === 'p' && /^[de][45]$/.test(bm.to) ? 'пешка занимает центр и открывает дорогу фигурам' : 'это самый надёжный ход по расчёту движка');
     if (!mine && why.startsWith('шах')) why = 'шах заставляет тебя защищаться';
-    P.push(`Лучше было ${ru(bm.san)} (${say(bm)}): ${why}.`);
+    P.push(`Лучше было ${bm.san} (${say(bm)}): ${why}.`);
     if (bl.moves.length > 2 && (top.mate > 0 || bl.diff >= 2)) P.push(`Дальше примерно так: ${lineText(r.before, bl.moves.slice(0, 5))}.`);
     if (w0 >= 0.6 && w1 < 0.4) P.push(mine ? 'До этого хода ты выигрывал, теперь выигрывает соперник.' : 'До этого хода выигрывал соперник, теперь перевес у тебя.');
     else if (w0 <= 0.12) P.push(mine ? 'Правда, позиция и так была тяжёлой.' : 'Впрочем, ему и так было плохо.');
@@ -206,7 +206,7 @@ function explain(r, x) {
     if (c.inCheck()) P.push('Шах.');
     if (fk) P.push(cap(fk) + '.'); else if (th && !c.inCheck()) P.push(`Есть угроза: забрать ${ACC[th.type]} на ${th.square}.`);
     if (!P.length) P.push('nb'.includes(m.piece) && /[18]/.test(m.from[1]) ? `${cap(NOM[m.piece])} ${'выходит в игру, всё по науке.'}` : r.kind === 'best' ? 'Именно это выбрал бы движок.' : 'Крепкий ход, ничего не портит.');
-    if ((r.kind === 'good' || r.kind === 'excellent') && r.best) { const d = new Chess(r.before), bm = play(d, r.best); P.push(`Чуть сильнее было ${ru(bm.san)} (${say(bm)}).`); }
+    if ((r.kind === 'good' || r.kind === 'excellent') && r.best) { const d = new Chess(r.before), bm = play(d, r.best); P.push(`Чуть сильнее было ${bm.san} (${say(bm)}).`); }
   }
   if (r.kind !== 'brilliant' && w1 < 0.25 && hungAfter[0]?.gain >= 3) P.push(`Но осторожно: ${NOM[hungAfter[0].type]} на ${hungAfter[0].square} под ударом.`);
   return { main: P, joke: mine && JOKES[r.kind] ? pick(JOKES[r.kind], i * 7 + r.san.length) : r.kind === 'brilliant' ? 'Тут остаётся только снять шляпу.' : '' };
@@ -220,13 +220,19 @@ export function accuracy(list, turn) {
   list.forEach((r, i) => { if (r.turn !== turn) return; const from = Math.max(0, i + 2 - size), q = Math.max(.5, Math.min(12, dev(w.slice(from, Math.max(from + size, i + 2))))); sw += q; swa += q * r.acc; h += 1 / Math.max(r.acc, 1); k++; });
   return (swa / sw + k / h) / 2;
 }
+/** На какой рейтинг сыграно. Наклон снят с сотни партий Chess.com (206 сторон, рейтинги 100-2100, глубина 11): обычная точность = 63.3 + 0.0099 * рейтинг,
+ *  каждый процент сверху или снизу стоит около 17 очков. По одной партии это грубая прикидка (корреляция 0.41), поэтому точка отсчёта - настоящий рейтинг. */
+export function gameRating(list, turn, elo) {
+  const a = accuracy(list, turn), n = list.filter(r => r.turn === turn && r.kind !== 'book').length; if (a == null || n < 8) return null;
+  const v = elo > 0 ? elo + 16.6 * (a - 63.3 - .0099 * elo) : 16.6 * a - 154; return Math.max(100, Math.min(3000, Math.round(v / 50) * 50));
+}
 /** Главное по партии: переломный момент, повторяющиеся ошибки, что тренировать */
 export function summary(list, me) {
   const my = list.filter(r => r.turn === me), bad = my.filter(r => ['mistake', 'miss', 'blunder'].includes(r.kind)), P = [], n = r => Math.ceil((r.ply + (list[0].turn === 'b' ? 1 : 0)) / 2), end = list.at(-1);
   if (end.mate) P.push(end.turn === me ? 'Ты поставил мат, красавчик.' : 'Партия закончилась матом тебе.');
   const hung = my.filter(r => r.hung && VAL[r.hung] >= 3 && r.kind !== 'inaccuracy'), mates = my.filter(r => r.missMate), takes = my.filter(r => r.missTake && !r.missMate), tac = my.filter(r => r.missTactic && !r.missMate && !r.missTake), times = k => `${k} ${plural(k, 'раз', 'раза', 'раз')}`, where = a => ` (ход ${[...new Set(a.map(n))].slice(0, 5).join(', ')})`;
-  const turn = [...bad].filter(r => r.win > .4).sort((a, b) => b.loss - a.loss)[0]; if (turn) P.push(`Самый дорогой момент: ${n(turn)}-й ход, ${ru(turn.san)}. Лучше было ${ru(turn.bestSan)}.`);
+  const turn = [...bad].filter(r => r.win > .4).sort((a, b) => b.loss - a.loss)[0]; if (turn) P.push(`Самый дорогой момент: ${n(turn)}-й ход, ${turn.san}. Лучше было ${turn.bestSan}.`);
   const T = [[hung.length * 3, `Фигуры под боем: ${times(hung.length)}${where(hung)}. Перед каждым ходом спрашивай себя: «Что у меня сейчас могут съесть бесплатно?» Одна эта привычка даст больше всего.`], [mates.length * 3, `Мат был на доске, но ты его не сыграл: ${times(mates.length)}${where(mates)}. Сначала смотри все шахи, потом всё остальное.`], [takes.length * 2, `Не забрал то, что отдавали: ${times(takes.length)}${where(takes)}. После хода соперника проверяй, не осталось ли у него что-то без защиты.`], [tac.length, `Пропустил тактику: ${times(tac.length)}${where(tac)}. Лечится задачами на вилки и связки, минут десять в день.`]].filter(t => t[0]).sort((a, b) => b[0] - a[0]).slice(0, 3);
-  P.push(...T.map(t => t[1])); const star = my.find(r => r.kind === 'brilliant') || my.find(r => r.kind === 'great'); if (star) P.push(`Гордость партии: ${ru(star.san)} на ${n(star)}-м ходу.`);
+  P.push(...T.map(t => t[1])); const star = my.find(r => r.kind === 'brilliant') || my.find(r => r.kind === 'great'); if (star) P.push(`Гордость партии: ${star.san} на ${n(star)}-м ходу.`);
   if (!bad.length) P.push('Серьёзных ошибок нет вообще. Кто ты и куда дел настоящего игрока?'); P.push('Жми «Важный», чтобы пройтись только по ключевым моментам.'); return P;
 }
