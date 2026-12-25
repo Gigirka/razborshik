@@ -71,7 +71,7 @@ function lineText(fen, moves) {
   moves.forEach((m, i) => { if (t === 'w') out.push(`${n}. ${m.san}`); else { out.push(i ? m.san : `${n}... ${m.san}`); n++; } t = other(t); });
   return out.join(' ');
 }
-const say = m => m.isKingsideCastle() ? 'короткая рокировка' : m.isQueensideCastle() ? 'длинная рокировка' : m.captured ? `${NOM[m.piece]} бьёт ${ACC[m.captured]} на ${m.to}` : `${NOM[m.piece]} на ${m.to}`;
+const say = m => m.piece === 'p' && m.captured ? `пешка с ${m.from[0]} бьёт ${ACC[m.captured]} на ${m.to}` : m.isKingsideCastle() ? 'короткая рокировка' : m.isQueensideCastle() ? 'длинная рокировка' : m.captured ? `${NOM[m.piece]} бьёт ${ACC[m.captured]} на ${m.to}` : `${NOM[m.piece]} на ${m.to}`;
 
 /** Какая тактика спрятана в ходе. Возвращает готовый кусок фразы с пояснением термина. */
 const DIRS = { r: [[1, 0], [-1, 0], [0, 1], [0, -1]], b: [[1, 1], [1, -1], [-1, 1], [-1, -1]] }; DIRS.q = [...DIRS.r, ...DIRS.b];
@@ -211,8 +211,14 @@ function explain(r, x) {
   if (r.kind !== 'brilliant' && w1 < 0.25 && hungAfter[0]?.gain >= 3) P.push(`Но осторожно: ${NOM[hungAfter[0].type]} на ${hungAfter[0].square} под ударом.`);
   return { main: P, joke: mine && JOKES[r.kind] ? pick(JOKES[r.kind], i * 7 + r.san.length) : r.kind === 'brilliant' ? 'Тут остаётся только снять шляпу.' : '' };
 }
-/** Точность как у Lichess: ходы в острых местах весят больше, плюс гармоническое среднее, чтобы зевки били больнее */
+/** Точность, похожая на Chess.com: средняя точность ходов, растянутая под их шкалу. Подогнано по 134 партиям, где Chess.com отдал свою цифру:
+ *  на отложенных партиях медианная ошибка около 4 пунктов, у каждой десятой больше 10. */
 export function accuracy(list, turn) {
+  const my = list.filter(r => r.turn === turn); if (!my.length) return null;
+  return Math.max(0, Math.min(100, 2.11 * my.reduce((s, r) => s + r.acc, 0) / my.length - 110.33));
+}
+/** Строгая точность для «Сыграно на», как у Lichess: ходы в острых местах весят больше, плюс гармоническое среднее, чтобы зевки били больнее */
+function strict(list, turn) {
   if (!list.some(r => r.turn === turn)) return null;
   const w = [list[0].win0, ...list.map(r => r.win1)].map(v => v * 100), n = list.length, size = Math.max(2, Math.min(8, Math.floor(n / 10)));
   const dev = a => { const m = a.reduce((s, v) => s + v, 0) / a.length; return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / a.length); };
@@ -223,7 +229,7 @@ export function accuracy(list, turn) {
 /** На какой рейтинг сыграно. Наклон снят с сотни партий Chess.com (206 сторон, рейтинги 100-2100, глубина 11): обычная точность = 63.3 + 0.0099 * рейтинг,
  *  каждый процент сверху или снизу стоит около 17 очков. По одной партии это грубая прикидка (корреляция 0.41), поэтому точка отсчёта - настоящий рейтинг. */
 export function gameRating(list, turn, elo) {
-  const a = accuracy(list, turn), n = list.filter(r => r.turn === turn && r.kind !== 'book').length; if (a == null || n < 8) return null;
+  const a = strict(list, turn), n = list.filter(r => r.turn === turn && r.kind !== 'book').length; if (a == null || n < 8) return null;
   const v = elo > 0 ? elo + 16.6 * (a - 63.3 - .0099 * elo) : 16.6 * a - 154; return Math.max(100, Math.min(3000, Math.round(v / 50) * 50));
 }
 const words = (r, san) => `${san} (${say(new Chess(r.before).move(san))})`;
@@ -232,7 +238,7 @@ export function summary(list, me) {
   const my = list.filter(r => r.turn === me), bad = my.filter(r => ['mistake', 'miss', 'blunder'].includes(r.kind)), P = [], n = r => Math.ceil((r.ply + (list[0].turn === 'b' ? 1 : 0)) / 2), end = list.at(-1);
   if (end.mate) P.push(end.turn === me ? 'Ты поставил мат, красавчик.' : 'Партия закончилась матом тебе.');
   const hung = my.filter(r => r.hung && VAL[r.hung] >= 3 && r.kind !== 'inaccuracy'), mates = my.filter(r => r.missMate), takes = my.filter(r => r.missTake && !r.missMate), tac = my.filter(r => r.missTactic && !r.missMate && !r.missTake), times = k => `${k} ${plural(k, 'раз', 'раза', 'раз')}`, where = a => ` (ход ${[...new Set(a.map(n))].slice(0, 5).join(', ')})`;
-  const turn = [...bad].filter(r => r.win > .4).sort((a, b) => b.loss - a.loss)[0]; if (turn) P.push(`Самый дорогой момент: ${n(turn)}-й ход, ${words(turn, turn.san)}. Лучше было ${words(turn, turn.bestSan)}.`);
+  const turn = [...bad].filter(r => r.win > .4).sort((a, b) => b.loss - a.loss)[0]; if (turn) P.push(`Самая большая потеря: ${n(turn)}-й ход, ${words(turn, turn.san)}. Лучше было ${words(turn, turn.bestSan)}.`);
   const T = [[hung.length * 3, `Фигуры под боем: ${times(hung.length)}${where(hung)}. Перед каждым ходом спрашивай себя: «Что у меня сейчас могут съесть бесплатно?» Одна эта привычка даст больше всего.`], [mates.length * 3, `Мат был на доске, но ты его не сыграл: ${times(mates.length)}${where(mates)}. Сначала смотри все шахи, потом всё остальное.`], [takes.length * 2, `Не забрал то, что отдавали: ${times(takes.length)}${where(takes)}. После хода соперника проверяй, не осталось ли у него что-то без защиты.`], [tac.length, `Пропустил тактику: ${times(tac.length)}${where(tac)}. Лечится задачами на вилки и связки, минут десять в день.`]].filter(t => t[0]).sort((a, b) => b[0] - a[0]).slice(0, 3);
   P.push(...T.map(t => t[1])); const star = my.find(r => r.kind === 'brilliant') || my.find(r => r.kind === 'great'); if (star) P.push(`Гордость партии: ${n(star)}-й ход, ${words(star, star.san)}.`);
   if (!bad.length) P.push('Серьёзных ошибок нет вообще. Кто ты и куда дел настоящего игрока?'); P.push('Жми «Важный», чтобы пройтись только по ключевым моментам.'); return P;
