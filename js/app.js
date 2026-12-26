@@ -1,7 +1,7 @@
 import { Chess } from '../vendor/chess.js';
-import { evaluate, reset, phone } from './engine.js?v=my3npj2l';
-import { trainer } from './train.js?v=my3npj2l';
-import { review, terminal, whiteEval, accuracy, gameRating, summary, KINDS } from './brain.js?v=my3npj2l';
+import { evaluate, reset, phone } from './engine.js?v=my3q88tw';
+import { trainer } from './train.js?v=my3q88tw';
+import { review, terminal, whiteEval, accuracy, gameRating, summary, KINDS } from './brain.js?v=my3q88tw';
 const $ = s => document.querySelector(s), el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k); return e; };
 const store = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { Object.keys(localStorage).filter(x => x.startsWith('rec:')).slice(0, 20).forEach(x => localStorage.removeItem(x)); } } };
 const DEPTH = phone ? 14 : 18, DEEP = phone ? 18 : 23;
@@ -17,7 +17,7 @@ async function locked() {
   const k = store.get('key'); if (!k || !globalThis.crypto?.subtle) return null;
   const raw = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
   try {
-    const r = await fetch('voice.bin?v=my3npj2l'); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()), key = await crypto.subtle.importKey('raw', raw(k), 'AES-GCM', false, ['decrypt']);
+    const r = await fetch('voice.bin?v=my3q88tw'); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()), key = await crypto.subtle.importKey('raw', raw(k), 'AES-GCM', false, ['decrypt']);
     const v = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12))));
     return Object.fromEntries(Object.entries(v).map(([n, a]) => [n, a.map(t => URL.createObjectURL(new Blob([raw(t)], { type: 'audio/mpeg' })))]));
   } catch { return null; }
