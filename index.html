@@ -1,14 +1,16 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#302e2b"><meta name="referrer" content="no-referrer">
-<title>Разборщик</title><link rel="icon" href="pieces/wN.svg"><link rel="stylesheet" href="style.css?v=my3ms7qv"></head>
+<title>Разборщик</title><link rel="icon" href="pieces/wN.svg"><link rel="stylesheet" href="style.css?v=my3npj2l"></head>
 <body>
 <main id="home">
   <h1><img src="pieces/wN.svg" alt="">Разборщик</h1>
   <form id="who"><input id="nick" placeholder="Ник на Chess.com" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Ник на Chess.com"><button class="go">Показать партии</button></form>
+  <button id="learn">🎓 Тренажёр дебютов<small>Alien Gambit и итальянка: ходишь по памяти, на ошибке орёт Леви</small></button>
   <p id="msg" role="status"></p><button id="fresh" class="plain" hidden>⟳ Проверить новые</button><div id="games"></div><button id="more" class="plain" hidden>Показать месяц раньше</button>
   <details><summary>Вставить партию текстом (PGN)</summary><textarea id="pgn" rows="5" aria-label="PGN партии"></textarea><button id="load" class="plain">Разобрать</button></details>
-  <p id="ver">Версия от 26 декабря в 00:37</p>
+  <p id="ver">Версия от 26 декабря в 01:03</p>
 </main>
+<main id="study" hidden></main>
 <main id="review" hidden>
   <section id="left">
     <div class="player" id="top"></div>
@@ -20,9 +22,10 @@
     <div id="progress"><div><i></i></div><span></span></div>
     <div id="coach"><img src="pieces/bN.svg" alt=""><div id="bubble"></div></div>
     <div id="actions"><button id="try">🔍 Свои ходы</button><button id="show">Показать лучший</button><button id="punish">Чем накажут</button><button id="deeper" title="Пересчитать всю партию медленнее и точнее. Значки у спорных ходов могут поменяться">Пересчитать точнее</button><button id="leave" hidden>Вернуться к партии</button></div>
+    <div id="drill"></div>
     <svg id="graph" viewBox="0 0 100 30" preserveAspectRatio="none"></svg>
-    <div id="scroll"><div id="report"></div><p id="abc">N конь, B слон, R ладья, Q ферзь, K король. Маленькая буква - вертикаль: e4 значит пешка на e4, fxe4 значит пешка с f бьёт на e4. x взятие, + шах, # мат</p><div id="moves"></div></div>
+    <div id="scroll"><div id="report"></div><p id="abc">N конь, B слон, R ладья, Q ферзь, K король. Маленькая буква - вертикаль: e4 значит пешка на e4, fxe4 значит пешка с f бьёт на e4. x взятие, + шах, # мат</p><div id="moves"></div><p id="path"></p></div>
     <nav><button data-go="first" aria-label="В начало">⏮</button><button data-go="prev" aria-label="Назад">◀</button><button data-go="next" aria-label="Вперёд">▶</button><button data-go="key" title="Следующий важный момент">Важный ⏭</button></nav>
   </section>
 </main>
-<script type="module" src="js/app.js?v=my3ms7qv"></script></body></html>
+<script type="module" src="js/app.js?v=my3npj2l"></script></body></html>

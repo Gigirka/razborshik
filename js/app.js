@@ -1,6 +1,7 @@
 import { Chess } from '../vendor/chess.js';
-import { evaluate, reset, phone } from './engine.js?v=my3ms7qv';
-import { review, terminal, whiteEval, accuracy, gameRating, summary, KINDS } from './brain.js?v=my3ms7qv';
+import { evaluate, reset, phone } from './engine.js?v=my3npj2l';
+import { trainer } from './train.js?v=my3npj2l';
+import { review, terminal, whiteEval, accuracy, gameRating, summary, KINDS } from './brain.js?v=my3npj2l';
 const $ = s => document.querySelector(s), el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k); return e; };
 const store = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { Object.keys(localStorage).filter(x => x.startsWith('rec:')).slice(0, 20).forEach(x => localStorage.removeItem(x)); } } };
 const DEPTH = phone ? 14 : 18, DEEP = phone ? 18 : 23;
@@ -16,7 +17,7 @@ async function locked() {
   const k = store.get('key'); if (!k || !globalThis.crypto?.subtle) return null;
   const raw = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
   try {
-    const r = await fetch('voice.bin?v=my3ms7qv'); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()), key = await crypto.subtle.importKey('raw', raw(k), 'AES-GCM', false, ['decrypt']);
+    const r = await fetch('voice.bin?v=my3npj2l'); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()), key = await crypto.subtle.importKey('raw', raw(k), 'AES-GCM', false, ['decrypt']);
     const v = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12))));
     return Object.fromEntries(Object.entries(v).map(([n, a]) => [n, a.map(t => URL.createObjectURL(new Blob([raw(t)], { type: 'audio/mpeg' })))]));
   } catch { return null; }
@@ -35,11 +36,11 @@ const bags = {};
 function draft(a) { const k = a[0]; if (!bags[k]?.length) { bags[k] = [...a].sort(() => Math.random() - .5); if (a.length > 1 && bags[k].at(-1) === bags['last' + k]) bags[k].reverse(); } return bags['last' + k] = bags[k].pop(); }
 async function shout(...keys) {
   const my = ++turnNo, o = await own || {}, c = mode === 'clips' && await clips; if (my !== turnNo) return; last?.pause(); if (!sound) return;
-  const list = (c ? keys.filter(k => k !== 'after').map(k => c[k] || c[ALIAS[k]] || o[k]) : keys.map(k => o[k] || o[{ queen: 'blunder', check: 'miss', gift_p: 'gift' }[k]])).filter(Boolean).map(draft);
+  const list = (c ? keys.filter(k => k !== 'after').map(k => c[k] || c[ALIAS[k]] || o[k]) : keys.map(k => o[k] || o[{ queen: 'blunder', bishop: 'blunder', wrong: 'blunder', check: 'miss', nomate: 'miss', gift_p: 'gift', right: 'great' }[k]])).filter(Boolean).map(draft);
   const next = () => { const f = list.shift(); if (f && sound && my === turnNo) { last = new Audio(f); last.onended = next; last.play().catch(() => {}); } }; next();
 }
 const hush = () => { turnNo++; last?.pause(); };
-const cheer = r => { const mine = r.turn === G.me; if (r.mate) shout(mine ? 'mate' : 'mated'); else if (r.kind === 'brilliant') shout('sac_' + r.sac, 'after'); else if (!mine) { if (r.hung === 'p' && ['blunder', 'mistake'].includes(r.kind)) shout('gift_p'); else if (r.kind === 'blunder') shout('gift'); else hush(); } else if (['great', 'blunder', 'miss'].includes(r.kind)) shout(r.kind === 'blunder' && r.hung === 'q' ? 'queen' : r.kind === 'miss' && r.bestSan.includes('+') ? 'check' : r.kind); else if (r.ply < 3 && /^[de][45]$/.test(r.san)) shout('center'); else hush(); };
+const cheer = r => { const mine = r.turn === G.me; if (r.mate) shout(mine ? 'mate' : 'mated'); else if (r.kind === 'brilliant') shout('sac_' + r.sac, 'after'); else if (!mine) { if (r.hung === 'p' && ['blunder', 'mistake'].includes(r.kind)) shout('gift_p'); else if (r.kind === 'blunder') shout('gift'); else hush(); } else if (['great', 'blunder', 'miss'].includes(r.kind)) shout(r.missMate && r.kind !== 'great' ? 'nomate' : r.kind === 'blunder' && r.hung === 'q' ? 'queen' : r.kind === 'blunder' && r.hung === 'b' ? 'bishop' : r.kind === 'miss' && r.bestSan.includes('+') ? 'check' : r.kind); else if (r.ply < 3 && /^[de][45]$/.test(r.san)) shout('center'); else hush(); };
 
 /* ---------- список партий ---------- */
 const WHY = { win: 'победа', checkmated: 'мат', resigned: 'сдался', timeout: 'время вышло', abandoned: 'вышел из игры', stalemate: 'пат', agreed: 'ничья по согласию', repetition: 'повторение', insufficient: 'мало фигур', timevsinsufficient: 'время, ничья', '50move': '50 ходов' };
@@ -99,9 +100,9 @@ const xy = s => { const x = s.charCodeAt(0) - 97, y = 8 - s[1]; return flip ? [7
 const sqAt = (x, y) => flip ? String.fromCharCode(104 - x) + (y + 1) : String.fromCharCode(97 + x) + (8 - y);
 const view = () => extra ? { fen: extra.fens[extra.at], move: extra.moves[extra.at - 1] } : { fen: G.fens[ply], move: G.moves[ply - 1] };
 let shown = [];
-function draw() {
-  const { fen, move } = view(), c = new Chess(fen), r = !extra && ply ? G.list?.[ply - 1] : null, color = r && KINDS[r.kind][2];
-  const legal = sel ? c.moves({ square: sel, verbose: true }) : [];
+/** Рисует любую позицию: mark - [значок, цвет, клетка], arrows - [[ход, цвет]] */
+function paint({ fen, move, color, sel, mark, arrows: A = [] }) {
+  const c = new Chess(fen), legal = sel ? c.moves({ square: sel, verbose: true }) : [];
   $('#squares').replaceChildren(...Array.from({ length: 64 }, (_, i) => {
     const x = i % 8, y = i >> 3, s = sqAt(x, y), d = el('div', { className: (x + y) % 2 ? 'd' : 'l' });
     if (move && (s === move.from || s === move.to)) { d.classList.add('hl'); if (color) d.style.setProperty('--c', color); }
@@ -114,11 +115,16 @@ function draw() {
   for (const p of want) { p.o = take(o => o.k === p.k && o.s === p.s); }
   for (const p of want) { p.o ??= take(o => o.k === p.k); const o = p.o || { k: p.k, e: el('img', { src: `pieces/${p.k}.svg`, alt: '', draggable: false }) }; o.s = p.s; const [x, y] = xy(p.s); o.e.style.transform = `translate(${x * 100}%,${y * 100}%)`; if (!o.e.isConnected) $('#pieces').append(o.e); shown.push(o); }
   free.forEach(o => o.e.remove());
-  const mk = $('#mark'); mk.textContent = r ? KINDS[r.kind][0] : ''; if (r) { const [x, y] = xy(r.to); mk.style.cssText = `background:${color};left:${Math.min(94.4, (x + 1) * 12.5 - 3.4)}%;top:${Math.max(.2, y * 12.5 - 2)}%`; }
+  const mk = $('#mark'); mk.textContent = mark ? mark[0] : ''; if (mark) { const [x, y] = xy(mark[2]); mk.style.cssText = `background:${mark[1]};left:${Math.min(94.4, (x + 1) * 12.5 - 3.4)}%;top:${Math.max(.2, y * 12.5 - 2)}%`; }
+  $('#arrows').innerHTML = A.map(([u, col]) => { const [a, b] = xy(u.slice(0, 2)), [p, q] = xy(u.slice(2, 4)), L = Math.hypot(p - a, q - b), dx = (p - a) / L, dy = (q - b) / L, X = p + .5, Y = q + .5, bx = X - dx * .38, by = Y - dy * .38; return `<g fill="${col}" stroke="${col}" opacity=".85"><line x1="${a + .5 + dx * .25}" y1="${b + .5 + dy * .25}" x2="${bx}" y2="${by}" stroke-width=".17"/><path stroke="none" d="M${X} ${Y}L${bx - dy * .24} ${by + dx * .24}L${bx + dy * .24} ${by - dx * .24}Z"/></g>`; }).join('');
+}
+function gauge(v, txt = v.text.replace(/^[+-]/, '')) { $('#bar').classList.toggle('flip', flip); $('#bar i').style.height = Math.max(3, Math.min(97, v.win * 100)) + '%'; const b = $('#bar b'), white = v.win >= .5; b.textContent = txt; b.style.cssText = `color:${white ? '#333' : '#fff'};${white !== flip ? 'bottom' : 'top'}:3px`; }
+function draw() {
+  const { fen, move } = view(), r = !extra && ply ? G.list?.[ply - 1] : null, color = r && KINDS[r.kind][2];
   const rec = extra ? extra.recs[extra.at] : G.recs[ply], A = [];
   if (!extra && r && r.best !== r.from + r.to && !['book', 'forced'].includes(r.kind) && r.loss > .02) A.push([r.best, '#81b64c']); if (extra && rec?.lines[0].pv[0]) A.push([rec.lines[0].pv[0], '#81b64c']);
-  $('#arrows').innerHTML = A.map(([u, col]) => { const [a, b] = xy(u.slice(0, 2)), [p, q] = xy(u.slice(2, 4)), L = Math.hypot(p - a, q - b), dx = (p - a) / L, dy = (q - b) / L, X = p + .5, Y = q + .5, bx = X - dx * .38, by = Y - dy * .38; return `<g fill="${col}" stroke="${col}" opacity=".85"><line x1="${a + .5 + dx * .25}" y1="${b + .5 + dy * .25}" x2="${bx}" y2="${by}" stroke-width=".17"/><path stroke="none" d="M${X} ${Y}L${bx - dy * .24} ${by + dx * .24}L${bx + dy * .24} ${by - dx * .24}Z"/></g>`; }).join('');
-  if (rec) { const v = whiteEval(rec, fen.split(' ')[1]), txt = rec.over && c.isCheckmate() ? '#' : v.text.replace(/^[+-]/, ''); $('#bar').classList.toggle('flip', flip); $('#bar i').style.height = Math.max(3, Math.min(97, v.win * 100)) + '%'; const b = $('#bar b'), white = v.win >= .5; b.textContent = txt; b.style.cssText = `color:${white ? '#333' : '#fff'};${white !== flip ? 'bottom' : 'top'}:3px`; }
+  paint({ fen, move, color, sel, mark: r && [KINDS[r.kind][0], color, r.to], arrows: A });
+  if (rec) gauge(whiteEval(rec, fen.split(' ')[1]), rec.over && new Chess(fen).isCheckmate() ? '#' : undefined);
   for (const [id, col] of [['#top', flip ? 'w' : 'b'], ['#bottom', flip ? 'b' : 'w']]) { const n = col === 'w' ? 'White' : 'Black'; let t = ''; for (let i = ply; i > 0 && !t; i--) if (G.moves[i - 1].color === col) t = G.clk[G.fens[i]] || ' '; $(id).replaceChildren(el('span', { textContent: G.H[n] || '?' }), el('small', { textContent: G.H[n + 'Elo'] ? `(${G.H[n + 'Elo']})` : '' }), ...(t.trim() ? [el('time', { textContent: t.replace(/^0:/, '') })] : [])); }
   coach(r, rec, fen); $('#leave').hidden = !extra; $('#show').disabled = extra ? !extra.at && !extra.base : !r?.best; $('#punish').disabled = extra ? extra.at >= extra.fens.length - 1 : !r?.reply?.length;
   $('#show').textContent = extra ? '◀ Шаг назад' : 'Показать лучший'; $('#punish').textContent = extra ? 'Шаг вперёд ▶' : 'Что дальше'; $('#deeper').hidden = !!extra; $('#try').textContent = extra ? '🤖 Ход движка' : '🔍 Свои ходы'; $('#try').disabled = !!extra && !rec?.lines[0]?.pv[0];
@@ -185,15 +191,17 @@ $('#try').onclick = () => { if (!extra) return explore(ply); const x = extra, u 
 $('#leave').onclick = () => { extra = null; sel = null; draw(); };
 $('#deeper').onclick = () => { extra = null; analyse(DEEP); };
 $('#board').onclick = e => {
-  const b = $('#board').getBoundingClientRect(), s = sqAt(Math.min(7, (e.clientX - b.left) / b.width * 8 | 0), Math.min(7, (e.clientY - b.top) / b.height * 8 | 0)), { fen } = view(), c = new Chess(fen), p = c.get(s);
+  const b = $('#board').getBoundingClientRect(), s = sqAt(Math.min(7, (e.clientX - b.left) / b.width * 8 | 0), Math.min(7, (e.clientY - b.top) / b.height * 8 | 0)); if (study.on) return study.tap(s); const { fen } = view(), c = new Chess(fen), p = c.get(s);
   if (sel) { const m = c.moves({ square: sel, verbose: true }).find(m => m.to === s); if (m) { const mv = c.move({ from: sel, to: s, promotion: 'q' }); extra ??= { title: 'Свои ходы', moves: [], fens: [fen], recs: [G.recs[ply]], at: 0, base: ply }; return play(mv); } }
   sel = p && p.color === c.turn() && s !== sel ? s : null; draw();
 };
 const key = () => { const m = G.list?.find(r => r.ply > ply && ['brilliant', 'great', 'miss', 'blunder', 'mistake'].includes(r.kind)); go(m ? m.ply : G.fens.length - 1); };
 document.querySelector('nav').onclick = e => { const g = e.target.dataset.go; if (g === 'first') go(0); if (g === 'prev') extra ? step(-1) : go(ply - 1); if (g === 'next') extra ? step(1) : go(ply + 1); if (g === 'key') key(); };
-addEventListener('keydown', e => { if ($('#review').hidden || /INPUT|TEXTAREA/.test(e.target.tagName)) return; const f = { ArrowLeft: () => extra ? step(-1) : go(ply - 1), ArrowRight: () => extra ? step(1) : go(ply + 1), ArrowUp: () => go(0), ArrowDown: key, Escape: () => $('#leave').click() }[e.key]; if (f) { e.preventDefault(); f(); } });
-$('#back').onclick = () => { setTimeout(recheck); job++; reset(); hush(); G = null; extra = null; $('#review').hidden = true; $('#home').hidden = false; };
-$('#flip').onclick = () => { flip = !flip; draw(); };
+addEventListener('keydown', e => { if ($('#review').hidden || /INPUT|TEXTAREA/.test(e.target.tagName)) return; if (study.on) { if (e.key === 'ArrowRight') study.next(); return; } const f = { ArrowLeft: () => extra ? step(-1) : go(ply - 1), ArrowRight: () => extra ? step(1) : go(ply + 1), ArrowUp: () => go(0), ArrowDown: key, Escape: () => $('#leave').click() }[e.key]; if (f) { e.preventDefault(); f(); } });
+$('#back').onclick = () => { if (study.on) return study.list(); setTimeout(recheck); job++; reset(); hush(); G = null; extra = null; $('#review').hidden = true; $('#home').hidden = false; };
+$('#flip').onclick = () => { flip = !flip; study.on ? study.draw() : draw(); };
+const study = trainer({ $, el, para, store, paint, gauge, shout, hush, click, sparks, turn: f => { flip = f; } });
+$('#learn').onclick = () => { hush(); study.list(); };
 const mute = () => { $('#sound').textContent = { clips: '🔊 Леви', own: '🔊 Крикун', off: '🔇' }[mode]; };
 clips.then(c => { if (!c && mode === 'clips') mode = 'own'; mute(); });
 $('#sound').onclick = async () => { const L = (await clips) ? ['clips', 'own', 'off'] : ['own', 'off']; mode = L[(L.indexOf(mode) + 1) % L.length]; sound = mode !== 'off'; store.set('voice', mode); hush(); mute(); if (sound) shout('sac_r'); };

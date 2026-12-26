@@ -59,12 +59,25 @@ const material = (c, me) => c.board().flat().reduce((s, p) => p && p.type !== 'k
 
 /** Прогнать вариант. Итог по материалу берём, когда размены закончились. */
 function walk(fen, pv, me, max = 8) {
-  const c = new Chess(fen), start = material(c, me), moves = []; let diff = 0;
+  const c = new Chess(fen), start = material(c, me), moves = []; let diff = 0, calm = 0;
   for (const u of pv.slice(0, max)) {
     let m; try { m = play(c, u); } catch { break; }
-    moves.push(m); if (c.isCheckmate() || !loot(c).length) diff = material(c, me) - start;
+    moves.push(m); if (c.isCheckmate() || !loot(c).length) { diff = material(c, me) - start; calm = moves.length; }
   }
-  return { moves, diff, mate: c.isCheckmate() };
+  const eaten = mine => moves.slice(0, calm).filter(m => m.captured && (m.color === me) === mine).map(m => m.captured);
+  return { moves, diff, mate: c.isCheckmate(), ...settle(eaten(false), eaten(true)) };
+}
+/** Одинаковое взаимно вычитаем (коня и слона считаем равными), лишнюю пешку рядом с фигурой не упоминаем */
+function settle(lost, won) {
+  lost = [...lost]; won = [...won]; const same = (a, b) => a === b || ('nb'.includes(a) && 'nb'.includes(b));
+  for (const eq of [(a, b) => a === b, same]) for (let i = lost.length - 1; i >= 0; i--) { const j = won.findIndex(x => eq(lost[i], x)); if (j >= 0) { lost.splice(i, 1); won.splice(j, 1); } }
+  const big = a => a.some(x => x !== 'p'), tidy = a => (big(lost) || big(won)) && a.filter(x => x === 'p').length < 2 ? a.filter(x => x !== 'p') : a;
+  return { lost: tidy(lost), won: tidy(won) };
+}
+/** ['q','r','p','p'] -> «ферзя, ладью и 2 пешки» */
+function bunch(a) {
+  const P = 'qrbnp'.split('').map(t => [t, a.filter(x => x === t).length]).filter(x => x[1]).map(([t, n]) => n === 1 ? ACC[t] : `${n} ${plural(n, '', { p: 'пешки', n: 'коня', b: 'слона', r: 'ладьи', q: 'ферзя' }[t], { p: 'пешек', n: 'коней', b: 'слонов', r: 'ладей', q: 'ферзей' }[t])}`);
+  return P.length > 1 ? P.slice(0, -1).join(', ') + ' и ' + P.at(-1) : P[0] || '';
 }
 function lineText(fen, moves) {
   let [, t, , , , n] = fen.split(' '); n = +n; const out = [];
@@ -112,13 +125,16 @@ export function review(startFen, sans, recs, book = {}, me = 'w') {
     const m = c.move(san), after = c.fen(), isTop = uci(m) === top.pv[0];
     const w0 = win(top), w1 = c.isCheckmate() ? 1 : 1 - win(b.lines[0]), loss = isTop ? 0 : Math.max(0, w0 - w1);
     const ours = loot(c).filter(x => x.type !== 'p'), given = (ours[0]?.gain || 0) - (m.captured ? VAL[m.captured] : 0) ;
-    const sac = given >= 2 ? ours[0] : null, alt = second ? win(second) : 0;
+    let sac = given >= 2 ? ours[0] : null; const bold = sac || (given >= 1 && ours[0].gain >= 2 ? ours[0] : null), alt = second ? win(second) : 0;
     if (inBook && book[epd(after)] !== undefined) opening = book[epd(after)] ? openRu(book[epd(after)]) : opening; else inBook = false;
     const recapture = prev?.captured && prev.to === m.to, freebie = lootBefore.some(x => x.square === m.to);
-    let kind;
+    // соперник только что зевнул, и партия перевернулась
+    const turned = prevLoss >= 0.3 && w0 >= 0.7 && w0 - prevLoss < 0.7;
+    let kind, punish = false;
     if (inBook && loss < 0.1) kind = 'book';
-    else if (sac && loss <= 0.02 && w1 >= 0.5 && alt < 0.9 && legal > 1 && hungBefore.filter(h => h.gain >= 2).length < 2) kind = 'brilliant'; // две фигуры под боем - это не жертва, одну всё равно отдавать
+    else if (bold && loss <= 0.02 && w1 >= 0.45 && alt < (turned ? 0.96 : 0.9) && legal > 1 && hungBefore.filter(h => h.gain >= 2).length < 2) { kind = 'brilliant'; sac = bold; } // две фигуры под боем - это не жертва, одну всё равно отдавать
     else if (legal === 1) kind = 'forced';
+    else if (isTop && turned && !recapture && legal > 1 && !c.isCheckmate()) { kind = 'great'; punish = true; } // так ставит Chess.com: соперник зевнул, партия перевернулась, и ты сразу наказал
     else if (isTop && second && w0 - alt >= 0.15 && w1 >= 0.4 && !recapture && !freebie) kind = 'great';
     else if (loss <= 0.0005) kind = 'best';
     else if (loss <= 0.02) kind = 'excellent';
@@ -128,7 +144,7 @@ export function review(startFen, sans, recs, book = {}, me = 'w') {
     // в проигранной позиции шансы почти не меняются, поэтому отданную фигуру ловим отдельно
     const drop = sac && !isTop && w1 < 0.5 && num(top) + num(b.lines[0]) >= 30 && ['excellent', 'good', 'inaccuracy'].includes(kind); if (drop) kind = 'mistake';
     const acc = Math.max(0, Math.min(100, 103.1668 * Math.exp(-4.354 * loss) - 3.1669));
-    const r = { ply: i + 1, san, from: m.from, to: m.to, turn, before, after, kind, loss, acc, win: w0, win0: turn === 'w' ? w0 : 1 - w0, win1: turn === 'w' ? w1 : 1 - w1, opening, best: top.pv[0], bestSan: play(new Chess(before), top.pv[0]).san, pv: top.pv, reply: b.lines[0].pv, piece: m.piece, sac: sac?.type, drop, mate: c.isCheckmate() };
+    const r = { ply: i + 1, san, from: m.from, to: m.to, turn, before, after, kind, loss, acc, win: w0, win0: turn === 'w' ? w0 : 1 - w0, win1: turn === 'w' ? w1 : 1 - w1, opening, best: top.pv[0], bestSan: play(new Chess(before), top.pv[0]).san, pv: top.pv, reply: b.lines[0].pv, piece: m.piece, sac: sac?.type, drop, punish, mate: c.isCheckmate() };
     r.text = explain(r, { m, a, b, w0, w1, hungBefore, lootBefore, hungAfter: loot(c), given, sac, mine: turn === me, c, i });
     out.push(r); prevLoss = loss; prev = m;
   });
@@ -159,33 +175,36 @@ function explain(r, x) {
   if (r.kind === 'forced') P.push('Других законных ходов не было, тут без вариантов.');
 
   if (bad) {
-    const bl = walk(r.before, r.pv, r.turn);
+    let missed = false; const bl = walk(r.before, r.pv, r.turn);
     // 1. Что пошло не так
     if (rep.mate > 0) P.push(`Теперь ${can} поставить мат ${inMoves(rep.mate)}. Начинается с хода: ${say(first)}.`);
     else {
       if (top.mate > 0) P.push(`Здесь был мат ${inMoves(top.mate)}, и ${you} его ${mine ? 'не заметил' : 'прозевал'}.`);
-      const taken = first?.captured && hungAfter.find(h => h.square === first.to), hit = taken || (r.drop && sac), by = taken ? first.piece : hit && c._moves().filter(m => m.captured && alg(m.to) === hit.square).sort((a, b) => VAL[a.piece] - VAL[b.piece])[0].piece; if (hit) r.hung = hit.type;
+      const gift = new Chess(r.before).get(r.best.slice(2, 4)), free = top.mate === undefined && gift && VAL[gift.type] >= 3 && lootBefore.find(l => l.square === r.best.slice(2, 4) && l.gain >= 2);
+      if (free) { const how = bl.diff >= VAL[gift.type] ? 'бесплатно' : 'с выгодой'; missed = true; P.push(mine ? `Ты мог ${how} съесть ${ACC[gift.type]} на ${free.square} и не заметил.` : `Соперник мог ${how} съесть ${fem(gift.type) ? 'твою' : 'твоего'} ${ACC[gift.type]} на ${free.square} и не заметил.`); }
+      const next = first?.captured && hungAfter.find(h => h.square === first.to), fat = next && hungAfter[0].gain > next.gain && line.moves.some(m => m.captured && m.to === hungAfter[0].square && m.color !== r.turn) ? hungAfter[0] : null, also = fat && next;
+      const taken = fat || next, hit = taken || (r.drop && sac), by = taken && !fat ? first.piece : hit && c._moves().filter(m => m.captured && alg(m.to) === hit.square).sort((a, b) => VAL[a.piece] - VAL[b.piece])[0].piece; if (hit) r.hung = hit.type;
       const f = first && !hit ? motif(r.after, uci(first)) : null;
       if (hit) {
         const t = hit.type, was = hungBefore.find(h => h.square === hit.square);
         const why = hit.square === m.to ? `${cap(NOM[t])} ${fem(t) ? 'пришла' : 'пришёл'} на ${m.to}, а это поле под боем: ${he === 'ты' ? 'ты бьёшь' : 'соперник бьёт'} ${INS[by]}`
           : was ? `${cap(NOM[t])} на ${hit.square} ${mine ? '' : 'у соперника '}уже ${fem(t) ? 'была' : 'был'} под ударом, а этот ход угрозу не убрал. Теперь ${can} забрать ${it(t)} ${INS[by]}`
           : `После этого хода ${NOM[t]} на ${hit.square} ${fem(t) ? 'осталась' : 'остался'} без нормальной защиты. Теперь ${can} забрать ${it(t)} ${INS[by]}`;
-        P.push(why + '.'); if (r.drop) P.push(`${hit.gain < VAL[t] ? `Даже если отбить, это минус ${hit.gain} ${plural(hit.gain, 'очко', 'очка', 'очков')}. ` : ''}Позиция и так была проиграна, поэтому оценка почти не сдвинулась, но фигуры так не отдают.`);
+        P.push(why + '.'); if (also) P.push(`Под боем ещё и ${NOM[also.type]} на ${also.square}.`); if (r.drop) P.push(`${hit.gain < VAL[t] && VAL[by] < VAL[t] ? `Даже если отбить, выйдет ${NOM[t]} за ${ACC[by]}. ` : ''}Позиция и так была проиграна, поэтому оценка почти не сдвинулась, но фигуры так не отдают.`);
       } else if (f) P.push(`Теперь ${can} сыграть ${first.san}. Это ${f}.`);
       else if (first && line.diff <= -2) P.push(`Проблема видна не сразу, а через пару ходов. Сильный ответ: ${say(first)}.`);
-      else if (first && top.mate === undefined) { const t = threats(first.after).find(t => t.gain >= 2); P.push(`${bl.diff >= 2 ? 'Главная беда в том, что шанс упущен' : 'Сразу ничего не теряется, но позиция становится хуже'}. Самый неприятный ответ: ${say(first)}${t ? `, с угрозой забрать ${ACC[t.type]} на ${t.square}` : first.san.includes('+') ? ', с шахом' : ''}.`); }
-      if (line.diff <= -1) { const n = -line.diff; P.push(`По материалу выходит минус ${n} ${plural(n, 'очко', 'очка', 'очков')}${n >= 9 ? ', это как целый ферзь' : n >= 5 ? ', это как ладья' : n >= 3 ? ', это как конь или слон' : n === 2 ? ', это как две пешки' : ', то есть пешка'}.`); }
+      else if (first && top.mate === undefined) { const t = threats(first.after).find(t => t.gain >= 2); P.push(`${missed ? '' : bl.diff >= 2 ? 'Главная беда в том, что шанс упущен. ' : 'Сразу ничего не теряется, но позиция становится хуже. '}Самый неприятный ответ: ${say(first)}${t ? `, с угрозой забрать ${ACC[t.type]} на ${t.square}` : first.san.includes('+') ? ', с шахом' : ''}.`); }
+      if (line.diff <= -1 && line.lost.length) P.push(`${line.moves.filter(m => m.captured).length > 1 ? 'После всех разменов' : 'В итоге'} ${mine ? 'ты теряешь' : 'соперник теряет'} ${bunch(line.lost)}${line.won.length ? ` за ${bunch(line.won)}` : ''}.`);
     }
     if (line.moves.length > 1 && (taken_(r, first, hungAfter) || !r.drop)) P.push(`Как это будет: ${lineText(r.after, line.moves.slice(0, 5))}.`);
     // 2. Как надо было
     const d = new Chess(r.before), bm = play(d, r.best), take = lootBefore.find(l => l.square === bm.to), fk = motif(r.before, r.best), saved = hungBefore[0] && hungBefore[0].square === bm.from;
     r.missMate = top.mate > 0 && !(rep.mate < 0); r.missTake = !!(bm.captured && take && VAL[bm.captured] >= 3); r.missTactic = !!fk;
-    let why = top.mate > 0 ? `это путь к мату ${inMoves(top.mate)}` : bm.captured && take ? `${NOM[bm.captured]} на ${bm.to} ${fem(bm.captured) ? 'отдавалась' : 'отдавался'} с выгодой` : fk ? `это ${fk}`
-      : r.before && bm.piece === 'k' && new Chess(r.before).inCheck() ? 'на этом поле король прячется от шаха надёжнее всего' : saved ? `${NOM[bm.piece]} ${fem(bm.piece) ? 'уходила' : 'уходил'} из-под удара` : bl.diff >= 2 ? `через пару ходов это выигрывает материал (плюс ${bl.diff})` : bm.isKingsideCastle() || bm.isQueensideCastle() ? 'король прячется в безопасность, а ладья входит в игру'
+    let why = top.mate > 0 ? `это путь к мату ${inMoves(top.mate)}` : bm.captured && take ? `${NOM[bm.captured]} на ${bm.to} ${fem(bm.captured) ? 'стояла' : 'стоял'} ${take.gain >= VAL[bm.captured] && bl.diff >= VAL[bm.captured] ? 'бесплатно' : 'под боем, и брать было выгодно'}` : fk ? `это ${fk}`
+      : r.before && bm.piece === 'k' && new Chess(r.before).inCheck() ? 'на этом поле король прячется от шаха надёжнее всего' : saved ? `${NOM[bm.piece]} ${fem(bm.piece) ? 'уходила' : 'уходил'} из-под удара` : bl.diff >= 2 ? bl.won.length ? `через пару ходов это выигрывает ${bunch(bl.won)}${bl.lost.length ? ` за ${bunch(bl.lost)}` : ''}` : 'через пару ходов это выигрывает материал' : bm.isKingsideCastle() || bm.isQueensideCastle() ? 'король прячется в безопасность, а ладья входит в игру'
       : hungBefore[0] && !loot(d).some(h => h.square === hungBefore[0].square) ? `так ${NOM[hungBefore[0].type]} на ${hungBefore[0].square} больше не ${fem(hungBefore[0].type) ? 'потерялась' : 'потерялся'} бы` : d.inCheck() ? 'шах заставляет соперника защищаться, и темп остаётся за тобой' : 'nbrq'.includes(bm.piece) && /[18]/.test(bm.from[1]) ? 'ещё одна фигура входит в игру' : bm.captured ? 'размен здесь выгоден' : (() => { const t = threats(bm.after).find(t => t.gain >= 2); return t ? `появляется угроза забрать ${ACC[t.type]} на ${t.square}` : null; })() || (bm.piece === 'p' && /^[de][45]$/.test(bm.to) ? 'пешка занимает центр и открывает дорогу фигурам' : 'это самый надёжный ход по расчёту движка');
     if (!mine && why.startsWith('шах')) why = 'шах заставляет тебя защищаться';
-    P.push(`Лучше было ${bm.san} (${say(bm)}): ${why}.`);
+    P.push(missed ? `Надо было ${bm.san} (${say(bm)}).` : `Лучше было ${bm.san} (${say(bm)}): ${why}.`);
     if (bl.moves.length > 2 && (top.mate > 0 || bl.diff >= 2)) P.push(`Дальше примерно так: ${lineText(r.before, bl.moves.slice(0, 5))}.`);
     if (w0 >= 0.6 && w1 < 0.4) P.push(mine ? 'До этого хода ты выигрывал, теперь выигрывает соперник.' : 'До этого хода выигрывал соперник, теперь перевес у тебя.');
     else if (w0 <= 0.12 && !r.drop) P.push(mine ? 'Правда, позиция и так была тяжёлой.' : 'Впрочем, ему и так было плохо.');
@@ -196,14 +215,14 @@ function explain(r, x) {
     const l2 = first && first.to === sac.square ? line : null;
     P.push(`Это жертва: ${you} ${mine ? 'отдаёшь' : 'отдаёт'} ${ACC[sac.type]} на ${sac.square}, и это работает.`);
     if (rep.mate < 0) P.push(`Дальше форсированный мат ${inMoves(-rep.mate)}.`);
-    else if (line.diff > 0) P.push(`Через несколько ходов материал возвращается с прибылью: плюс ${line.diff}.`);
+    else if (line.diff > 0) P.push(`Через несколько ходов материал возвращается с прибылью${line.won.length ? `: ${mine ? 'ты выигрываешь' : 'соперник выигрывает'} ${bunch(line.won)}${line.lost.length ? ` за ${bunch(line.lost)}` : ''}` : ''}.`);
     else P.push(l2 ? 'Если фигуру взять, компенсации хватает: движок оценивает позицию как минимум не хуже равной.' : 'Брать фигуру невыгодно: движок за соперника её даже не трогает.');
     if (line.moves.length > 1) P.push(`Главный вариант: ${lineText(r.after, line.moves.slice(0, 6))}.`);
   } else if (r.kind !== 'book' && r.kind !== 'forced') {
-    if (r.kind === 'great') P.push('Единственный ход, который держит оценку: остальные заметно хуже.');
+    if (r.kind === 'great') P.push(r.punish ? mine ? 'Соперник зевнул, и ты сразу этим воспользовался. Партия перевернулась в твою пользу.' : 'Соперник сразу наказал тебя за зевок.' : 'Единственный ход, который держит оценку: остальные заметно хуже.');
     const take = m.captured && lootBefore.find(l => l.square === m.to), esc = hungBefore.find(h => h.square === m.from), fk = motif(r.before, uci(m)), th = threats(r.after).find(t => t.type !== 'p' && t.gain >= 2 && !lootBefore.some(l => l.square === t.square));
     if (rep.mate < 0) P.push(`Ведёт к мату ${inMoves(-rep.mate)}.`);
-    if (take) P.push(`${cap(NOM[m.captured])} на ${m.to} ${fem(m.captured) ? 'забрана' : 'забран'} с выгодой.`); else if (m.captured) P.push(`Размен: ${NOM[m.piece]} бьёт ${ACC[m.captured]} на ${m.to}.`);
+    if (take) P.push(take.gain >= VAL[m.captured] ? `${cap(NOM[m.captured])} на ${m.to} ${fem(m.captured) ? 'досталась' : 'достался'} бесплатно.` : `Выгодный размен: ${NOM[m.piece]} бьёт ${ACC[m.captured]} на ${m.to}.`); else if (m.captured) P.push(`Размен: ${NOM[m.piece]} бьёт ${ACC[m.captured]} на ${m.to}.`);
     if (m.piece === 'k' && new Chess(r.before).inCheck()) P.push('Король ушёл от шаха.'); else if (esc) P.push(`${cap(NOM[m.piece])} ${fem(m.piece) ? 'ушла' : 'ушёл'} из-под удара.`);
     if (m.isKingsideCastle() || m.isQueensideCastle()) P.push('Рокировка: король в укрытии, ладья ближе к делу.');
     if (c.inCheck()) P.push('Шах.');
