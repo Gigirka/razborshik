@@ -129,22 +129,23 @@ export function review(startFen, sans, recs, book = {}, me = 'w') {
     if (inBook && book[epd(after)] !== undefined) opening = book[epd(after)] ? openRu(book[epd(after)]) : opening; else inBook = false;
     const recapture = prev?.captured && prev.to === m.to, freebie = lootBefore.some(x => x.square === m.to);
     // соперник только что зевнул, и партия перевернулась
+    const gift = prevLoss > 0.1 || ['mistake', 'miss', 'blunder'].includes(out.at(-1)?.kind);
     const turned = prevLoss >= 0.3 && w0 >= 0.7 && w0 - prevLoss < 0.7;
     let kind, punish = false;
     if (inBook && loss < 0.1) kind = 'book';
     else if (bold && loss <= 0.02 && w1 >= 0.45 && alt < (turned ? 0.96 : 0.9) && legal > 1 && hungBefore.filter(h => h.gain >= 2).length < 2) { kind = 'brilliant'; sac = bold; } // две фигуры под боем - это не жертва, одну всё равно отдавать
     else if (legal === 1) kind = 'forced';
     else if (isTop && turned && !recapture && legal > 1 && !c.isCheckmate()) { kind = 'great'; punish = true; } // так ставит Chess.com: соперник зевнул, партия перевернулась, и ты сразу наказал
-    else if (isTop && second && w0 - alt >= 0.15 && w1 >= 0.4 && !recapture && !freebie) kind = 'great';
+    else if (isTop && second && (w0 - alt >= 0.15 || (w0 - alt >= 0.1 && alt < 0.7)) && w1 >= 0.4 && !recapture && !freebie) kind = 'great'; // любой другой ход был бы уже ошибкой, и партия ещё не выиграна
     else if (loss <= 0.0005) kind = 'best';
     else if (loss <= 0.02) kind = 'excellent';
     else if (loss <= 0.05) kind = 'good';
-    else if (loss > 0.1 && prevLoss > 0.1 && w1 >= 0.35) kind = 'miss';
+    else if (loss > 0.1 && gift && (w1 >= 0.35 || (w0 >= 0.45 && loss - prevLoss <= 0.15))) kind = 'miss'; // соперник ошибся, а ты вернул подарок. Отдал заметно больше, чем получил, - это уже зевок
     else kind = loss <= 0.1 ? 'inaccuracy' : loss <= 0.2 ? 'mistake' : 'blunder';
     // в проигранной позиции шансы почти не меняются, поэтому отданную фигуру ловим отдельно
     const drop = sac && !isTop && w1 < 0.5 && num(top) + num(b.lines[0]) >= 30 && ['excellent', 'good', 'inaccuracy'].includes(kind); if (drop) kind = 'mistake';
     const acc = Math.max(0, Math.min(100, 103.1668 * Math.exp(-4.354 * loss) - 3.1669));
-    const r = { ply: i + 1, san, from: m.from, to: m.to, turn, before, after, kind, loss, acc, win: w0, win0: turn === 'w' ? w0 : 1 - w0, win1: turn === 'w' ? w1 : 1 - w1, opening, best: top.pv[0], bestSan: play(new Chess(before), top.pv[0]).san, pv: top.pv, reply: b.lines[0].pv, piece: m.piece, sac: sac?.type, drop, punish, mate: c.isCheckmate() };
+    const r = { ply: i + 1, san, from: m.from, to: m.to, turn, before, after, kind, loss, acc, win: w0, win0: turn === 'w' ? w0 : 1 - w0, win1: turn === 'w' ? w1 : 1 - w1, opening, best: top.pv[0], bestSan: play(new Chess(before), top.pv[0]).san, pv: top.pv, reply: b.lines[0].pv, piece: m.piece, sac: sac?.type, drop, punish, ouch: kind === 'blunder' || (kind === 'miss' && w1 < 0.35), mate: c.isCheckmate() };
     r.text = explain(r, { m, a, b, w0, w1, hungBefore, lootBefore, hungAfter: loot(c), given, sac, mine: turn === me, c, i });
     out.push(r); prevLoss = loss; prev = m;
   });

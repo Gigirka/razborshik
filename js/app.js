@@ -1,7 +1,7 @@
 import { Chess } from '../vendor/chess.js';
-import { evaluate, reset, phone } from './engine.js?v=my3q88tw';
-import { trainer } from './train.js?v=my3q88tw';
-import { review, terminal, whiteEval, accuracy, gameRating, summary, KINDS } from './brain.js?v=my3q88tw';
+import { evaluate, reset, phone } from './engine.js?v=my50yp0d';
+import { trainer } from './train.js?v=my50yp0d';
+import { review, terminal, whiteEval, accuracy, gameRating, summary, KINDS } from './brain.js?v=my50yp0d';
 const $ = s => document.querySelector(s), el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k); return e; };
 const store = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { Object.keys(localStorage).filter(x => x.startsWith('rec:')).slice(0, 20).forEach(x => localStorage.removeItem(x)); } } };
 const DEPTH = phone ? 14 : 18, DEEP = phone ? 18 : 23;
@@ -17,7 +17,7 @@ async function locked() {
   const k = store.get('key'); if (!k || !globalThis.crypto?.subtle) return null;
   const raw = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
   try {
-    const r = await fetch('voice.bin?v=my3q88tw'); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()), key = await crypto.subtle.importKey('raw', raw(k), 'AES-GCM', false, ['decrypt']);
+    const r = await fetch('voice.bin?v=my50yp0d'); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()), key = await crypto.subtle.importKey('raw', raw(k), 'AES-GCM', false, ['decrypt']);
     const v = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12))));
     return Object.fromEntries(Object.entries(v).map(([n, a]) => [n, a.map(t => URL.createObjectURL(new Blob([raw(t)], { type: 'audio/mpeg' })))]));
   } catch { return null; }
@@ -40,7 +40,7 @@ async function shout(...keys) {
   const next = () => { const f = list.shift(); if (f && sound && my === turnNo) { last = new Audio(f); last.onended = next; last.play().catch(() => {}); } }; next();
 }
 const hush = () => { turnNo++; last?.pause(); };
-const cheer = r => { const mine = r.turn === G.me; if (r.mate) shout(mine ? 'mate' : 'mated'); else if (r.kind === 'brilliant') shout('sac_' + r.sac, 'after'); else if (!mine) { if (r.hung === 'p' && ['blunder', 'mistake'].includes(r.kind)) shout('gift_p'); else if (r.kind === 'blunder') shout('gift'); else hush(); } else if (['great', 'blunder', 'miss'].includes(r.kind)) shout(r.missMate && r.kind !== 'great' ? 'nomate' : r.kind === 'blunder' && r.hung === 'q' ? 'queen' : r.kind === 'blunder' && r.hung === 'b' ? 'bishop' : r.kind === 'miss' && r.bestSan.includes('+') ? 'check' : r.kind); else if (r.ply < 3 && /^[de][45]$/.test(r.san)) shout('center'); else hush(); };
+const cheer = r => { const mine = r.turn === G.me; if (r.mate) shout(mine ? 'mate' : 'mated'); else if (r.kind === 'brilliant') shout('sac_' + r.sac, 'after'); else if (!mine) { if (r.hung === 'p' && ['blunder', 'mistake'].includes(r.kind)) shout('gift_p'); else if (r.ouch) shout('gift'); else hush(); } else if (['great', 'blunder', 'miss'].includes(r.kind)) shout(r.missMate && r.kind !== 'great' ? 'nomate' : r.ouch && r.hung === 'q' ? 'queen' : r.ouch && r.hung === 'b' ? 'bishop' : r.ouch ? 'blunder' : r.kind === 'miss' && r.bestSan.includes('+') ? 'check' : r.kind); else if (r.ply < 3 && /^[de][45]$/.test(r.san)) shout('center'); else hush(); };
 
 /* ---------- список партий ---------- */
 const WHY = { win: 'победа', checkmated: 'мат', resigned: 'сдался', timeout: 'время вышло', abandoned: 'вышел из игры', stalemate: 'пат', agreed: 'ничья по согласию', repetition: 'повторение', insufficient: 'мало фигур', timevsinsufficient: 'время, ничья', '50move': '50 ходов' };
@@ -208,4 +208,11 @@ $('#sound').onclick = async () => { const L = (await clips) ? ['clips', 'own', '
 $('#who').onsubmit = e => { e.preventDefault(); const n = $('#nick').value.trim(); if (n) find(n); };
 $('#more').onclick = () => month($('#nick').value.trim()).catch(() => say('Не загрузилось, попробуй ещё раз.'));
 $('#load').onclick = () => { const t = $('#pgn').value.trim(), n = $('#nick').value.trim().toLowerCase(); if (t) open(t, n && t.toLowerCase().includes(`[black "${n}"]`) ? 'b' : 'w', null); };
+// открытая вкладка сама не узнаёт, что сайт обновился: сверяем метку в index.html со своей (дома метки нет)
+const VER = new URL(import.meta.url).searchParams.get('v'); let verAt = Date.now();
+async function newer() {
+  if (!VER || document.hidden || !$('#update').hidden || Date.now() - verAt < 60000) return; verAt = Date.now();
+  try { const r = await fetch('./?t=' + Date.now(), { cache: 'no-store' }), v = r.ok && (await r.text()).match(/app\.js\?v=(\w+)/)?.[1]; if (v && v !== VER) $('#update').hidden = false; } catch {}
+}
+document.addEventListener('visibilitychange', newer); setInterval(newer, 600000); $('#update').onclick = () => location.reload();
 $('#nick').value = store.get('nick') || ''; if ($('#nick').value) find($('#nick').value);
