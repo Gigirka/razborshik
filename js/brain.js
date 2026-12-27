@@ -12,10 +12,10 @@ const plural = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a : n % 10 >= 2 
 const inMoves = n => n === 1 ? 'в один ход' : `в ${n} ${plural(n, 'ход', 'хода', 'ходов')}`;
 
 export const KINDS = {
-  brilliant: ['!!', 'Блестяще', '#1baca6'], great: ['!', 'Отличный ход', '#5c8bb0'], best: ['★', 'Лучший', '#81b64c'],
-  excellent: ['👍', 'Очень хорошо', '#81b64c'], good: ['✓', 'Хорошо', '#95b776'], book: ['📖', 'Теория', '#a88865'],
+  brilliant: ['!!', 'Блестяще', '#1baca6'], great: ['!', 'Замечательный', '#5c8bb0'], best: ['★', 'Лучший', '#81b64c'],
+  excellent: ['👍', 'Отличный', '#81b64c'], good: ['✓', 'Неплохой', '#95b776'], book: ['📖', 'Теория', '#a88865'],
   forced: ['→', 'Единственный', '#96af8b'], inaccuracy: ['?!', 'Неточность', '#f7c631'], mistake: ['?', 'Ошибка', '#ffa459'],
-  miss: ['✕', 'Упущено', '#ff7769'], blunder: ['??', 'Зевок', '#fa412d'],
+  miss: ['✕', 'Упущенный шанс', '#ff7769'], blunder: ['??', 'Зевок', '#fa412d'],
 };
 
 const RU = [["King's Pawn Game", 'открытое начало'], ["Queen's Pawn Game", 'дебют ферзевых пешек'], ["King's Knight Opening", 'дебют королевского коня'], ["Petrov's Defense", 'русская партия'], ['Italian Game', 'итальянская партия'], ['Ruy Lopez', 'испанская партия'], ['Scotch Game', 'шотландская партия'], ['Sicilian Defense', 'сицилианская защита'], ['French Defense', 'французская защита'], ['Caro-Kann Defense', 'защита Каро-Канн'], ['Scandinavian Defense', 'скандинавская защита'], ['Pirc Defense', 'защита Пирца'], ["Queen's Gambit Declined", 'отказанный ферзевый гамбит'], ["Queen's Gambit Accepted", 'принятый ферзевый гамбит'], ["Queen's Gambit", 'ферзевый гамбит'], ["King's Gambit", 'королевский гамбит'], ['Vienna Game', 'венская партия'], ['English Opening', 'английское начало'], ['Philidor Defense', 'защита Филидора'], ['Four Knights Game', 'дебют четырёх коней'], ['Three Knights Opening', 'дебют трёх коней'], ["Bishop's Opening", 'дебют слона'], ['Slav Defense', 'славянская защита'], ["King's Indian Defense", 'староиндийская защита'], ['Zukertort Opening', 'дебют Цукерторта'], ['Alekhine Defense', 'защита Алехина'], ['Modern Defense', 'современная защита'], ["Van't Kruijs Opening", "дебют Ван'т Круйса"], ['Center Game', 'центральный дебют'], ['Englund Gambit', 'гамбит Энглунда']];
@@ -127,7 +127,7 @@ export function review(startFen, sans, recs, book = {}, me = 'w') {
     const ours = loot(c).filter(x => x.type !== 'p'), given = (ours[0]?.gain || 0) - (m.captured ? VAL[m.captured] : 0) ;
     let sac = given >= 2 ? ours[0] : null; const bold = sac || (given >= 1 && ours[0].gain >= 2 ? ours[0] : null), alt = second ? win(second) : 0;
     if (inBook && book[epd(after)] !== undefined) opening = book[epd(after)] ? openRu(book[epd(after)]) : opening; else inBook = false;
-    const recapture = prev?.captured && prev.to === m.to, freebie = lootBefore.some(x => x.square === m.to);
+    const recapture = prev?.captured && prev.to === m.to;
     // соперник только что зевнул, и партия перевернулась
     const gift = prevLoss > 0.1 || ['mistake', 'miss', 'blunder'].includes(out.at(-1)?.kind);
     const turned = prevLoss >= 0.3 && w0 >= 0.7 && w0 - prevLoss < 0.7;
@@ -135,8 +135,8 @@ export function review(startFen, sans, recs, book = {}, me = 'w') {
     if (inBook && loss < 0.1) kind = 'book';
     else if (bold && loss <= 0.02 && w1 >= 0.45 && alt < (turned ? 0.96 : 0.9) && legal > 1 && hungBefore.filter(h => h.gain >= 2).length < 2) { kind = 'brilliant'; sac = bold; } // две фигуры под боем - это не жертва, одну всё равно отдавать
     else if (legal === 1) kind = 'forced';
-    else if (isTop && turned && !recapture && legal > 1 && !c.isCheckmate()) { kind = 'great'; punish = true; } // так ставит Chess.com: соперник зевнул, партия перевернулась, и ты сразу наказал
-    else if (isTop && second && (w0 - alt >= 0.15 || (w0 - alt >= 0.1 && alt < 0.7)) && w1 >= 0.4 && !recapture && !freebie) kind = 'great'; // любой другой ход был бы уже ошибкой, и партия ещё не выиграна
+    else if (isTop && turned && legal > 1 && !c.isCheckmate()) { kind = 'great'; punish = true; } // так ставит Chess.com: соперник зевнул, партия перевернулась, и ты сразу наказал
+    else if (isTop && second && (w0 - alt >= 0.15 || (w0 - alt >= 0.1 && alt < 0.7)) && w1 >= 0.4 && !recapture) kind = 'great'; // любой другой ход был бы уже ошибкой, и партия ещё не выиграна
     else if (loss <= 0.0005) kind = 'best';
     else if (loss <= 0.02) kind = 'excellent';
     else if (loss <= 0.05) kind = 'good';

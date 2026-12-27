@@ -1,10 +1,10 @@
 // Тренажёр дебютов: соперник отвечает сам, ты ходишь по памяти. Линии в lines.js, задачи «Зачем» в why.js, оценки всех ходов посчитаны заранее (judge.json)
-import { Chess } from '../vendor/chess.js'; import { LINES, full } from './lines.js?v=my5x773h'; import { TOPICS, TASKS, position, rate } from './why.js?v=my5x773h'; import { epd, see, VAL } from './brain.js?v=my5x773h';
+import { Chess } from '../vendor/chess.js'; import { LINES, full } from './lines.js?v=my6elbpt'; import { TOPICS, TASKS, position, rate } from './why.js?v=my6elbpt'; import { epd, see, VAL } from './brain.js?v=my6elbpt';
 const WHO = { p: 'пешка', n: 'конь', b: 'слон', r: 'ладья', q: 'ферзь', k: 'король' }, WHOM = { p: 'пешку', n: 'коня', b: 'слона', r: 'ладью', q: 'ферзя' };
 const GREEN = '#81b64c', RED = '#fa412d', DONE = 2; // вариант выучен после двух чистых прогонов подряд
 const win = cp => 1 / (1 + Math.exp(-0.00368208 * Math.max(-1500, Math.min(1500, cp))));
 export function trainer(ui) {
-  const { $, el, para, store } = ui, judge = fetch('js/judge.json?v=my5x773h').then(r => r.json()).catch(() => ({ bar: {}, moves: {} })); let J = { bar: {}, moves: {} }, T = null, lastVar = ''; judge.then(j => { J = j; });
+  const { $, el, para, store } = ui, judge = fetch('js/judge.json?v=my6elbpt').then(r => r.json()).catch(() => ({ bar: {}, moves: {} })); let J = { bar: {}, moves: {} }, T = null, lastVar = ''; judge.then(j => { J = j; });
   const known = L => store.get('tr:' + L.id) || {}, learned = L => L.vars.filter(v => known(L)[v.id] >= DONE).length;
   const button = (text, fn, cls = '') => { const b = el('button', { textContent: text, className: cls }); b.onclick = fn; return b; };
   const page = id => { for (const p of ['home', 'study', 'review']) $('#' + p).hidden = p !== id; document.body.classList.toggle('train', id === 'review' && !!T); $('#back').textContent = T ? '← К дебютам' : '← К партиям'; scrollTo(0, 0); };
