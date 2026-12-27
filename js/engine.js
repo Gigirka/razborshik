@@ -6,7 +6,7 @@ class Worker1 {
     this.w.onmessage = e => this.on(String(e.data)); this.send('uci');
   }
   send(s) { this.w.postMessage(s); }
-  async go(fen, depth) {
+  async go(fen, depth, ms) {
     await this.ready;
     return new Promise((ok, bad) => {
       const lines = []; let d = 0; this.fail = bad;
@@ -16,20 +16,25 @@ class Worker1 {
           d = +l.match(/ depth (\d+)/)[1]; if (s) lines[n - 1] = { [s[1]]: +s[2], pv: pv.slice(0, 14) };
         } else if (l.startsWith('bestmove')) { this.fail = null; ok({ lines: lines.filter(Boolean), depth: d }); }
       };
-      this.send('position fen ' + fen); this.send('go depth ' + depth);
+      this.send('position fen ' + fen); this.send('go depth ' + depth + (ms ? ' movetime ' + ms : ''));
     });
   }
 }
 export const phone = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 const size = Math.max(1, Math.min((navigator.hardwareConcurrency || 4) - 2, phone ? 3 : 8));
-let pool = [], queue = [], idle = [];
+// на редкой позиции движок застревает на десятки секунд, поэтому фону даём не больше двух на каждую
+// фоновые позиции (low) берём, только когда обычных нет, и не всеми движками, чтобы «Свои ходы» отвечали сразу. На свёрнутом телефоне не считаем вовсе
+const spare = Math.max(1, size - (phone ? 1 : 2)), rest = () => phone && document.hidden;
+let pool = [], queue = [], low = [], idle = [], quiet = 0;
+document.addEventListener('visibilitychange', () => pump());
 function pump() {
-  while (queue.length && (idle.length || pool.length < size)) {
+  while ((queue.length || (low.length && quiet < spare && !rest())) && (idle.length || pool.length < size)) {
     let w = idle.pop(); if (!w) pool.push(w = new Worker1());
-    const j = queue.shift();
-    w.go(j.fen, j.depth).then(r => { idle.push(w); j.ok(r); }, e => { w.w.terminate(); pool = pool.filter(x => x !== w); j.bad(e); }).finally(pump);
+    const back = !queue.length, j = back ? low.shift() : queue.shift(), mine = pool; if (back) quiet++;
+    const over = () => { if (back && mine === pool) quiet--; };
+    w.go(j.fen, j.depth, back && 2000).then(r => { over(); idle.push(w); j.ok(r); }, e => { over(); w.w.terminate(); const i = pool.indexOf(w); if (i >= 0) pool.splice(i, 1); j.bad(e); }).finally(pump);
   }
 }
-export const evaluate = (fen, depth, urgent) => new Promise((ok, bad) => { queue[urgent ? 'unshift' : 'push']({ fen, depth, ok, bad }); pump(); });
+export const evaluate = (fen, depth, urgent, back) => new Promise((ok, bad) => { (back ? low : queue)[urgent ? 'unshift' : 'push']({ fen, depth, ok, bad }); pump(); });
 // бросить всё, что считалось для прошлой партии
-export function reset() { pool.forEach(w => w.w.terminate()); pool = []; idle = []; queue = []; }
+export function reset() { pool.forEach(w => w.w.terminate()); pool = []; idle = []; queue = []; low = []; quiet = 0; }

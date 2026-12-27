@@ -1,11 +1,14 @@
 import { Chess } from '../vendor/chess.js';
-import { evaluate, reset, phone } from './engine.js?v=my50yp0d';
-import { trainer } from './train.js?v=my50yp0d';
-import { review, terminal, whiteEval, accuracy, gameRating, summary, KINDS } from './brain.js?v=my50yp0d';
+import { evaluate, reset, phone } from './engine.js?v=my5x773h';
+import { trainer } from './train.js?v=my5x773h';
+import { facts, itog, choose, seconds, base, RULES } from './itog.js?v=my5x773h';
+import { fill, ready } from './past.js?v=my5x773h';
+import { review, terminal, whiteEval, accuracy, gameRating, summary, KINDS } from './brain.js?v=my5x773h';
 const $ = s => document.querySelector(s), el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k); return e; };
-const store = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { Object.keys(localStorage).filter(x => x.startsWith('rec:')).slice(0, 20).forEach(x => localStorage.removeItem(x)); } } };
-const DEPTH = phone ? 14 : 18, DEEP = phone ? 18 : 23;
-let G = null, ply = 0, flip = false, extra = null, sel = null, archives = [], job = 0;
+const store = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { const put = () => localStorage.setItem(k, JSON.stringify(v)); try { put(); } catch { Object.keys(localStorage).filter(x => x.startsWith('rec:') && x !== k).slice(0, 20).forEach(x => localStorage.removeItem(x)); try { put(); } catch {} } } };
+const DEPTH = phone ? 14 : 18, DEEP = phone ? 18 : 23, PAST = 14; // прошлым партиям для сравнения хватает 14: в 8 раз быстрее, чем 18, а ошибки находятся те же
+let G = null, ply = 0, flip = false, extra = null, sel = null, archives = [], months = [], job = 0;
+const loaded = new Map(); // адрес месяца -> партии
 const book = fetch('vendor/openings.json').then(r => r.json()).catch(() => ({}));
 
 /* ---------- звук ---------- */
@@ -17,7 +20,7 @@ async function locked() {
   const k = store.get('key'); if (!k || !globalThis.crypto?.subtle) return null;
   const raw = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
   try {
-    const r = await fetch('voice.bin?v=my50yp0d'); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()), key = await crypto.subtle.importKey('raw', raw(k), 'AES-GCM', false, ['decrypt']);
+    const r = await fetch('voice.bin?v=my5x773h'); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()), key = await crypto.subtle.importKey('raw', raw(k), 'AES-GCM', false, ['decrypt']);
     const v = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12))));
     return Object.fromEntries(Object.entries(v).map(([n, a]) => [n, a.map(t => URL.createObjectURL(new Blob([raw(t)], { type: 'audio/mpeg' })))]));
   } catch { return null; }
@@ -49,7 +52,7 @@ const say = t => { $('#msg').textContent = t; };
 async function api(u) { const r = await fetch(u + '?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw Object.assign(new Error('api'), { code: r.status }); return r.json(); }
 async function find(nick) {
   store.set('nick', nick); $('#games').replaceChildren(); $('#more').hidden = true; say('Ищу партии...');
-  try { archives = (await api(`https://api.chess.com/pub/player/${encodeURIComponent(nick.toLowerCase())}/games/archives`)).archives; if (!archives.length) return say('У этого игрока пока нет партий.'); newest = { nick, u: archives.at(-1), n: 0, at: Date.now() }; await month(nick, true); }
+  try { archives = (await api(`https://api.chess.com/pub/player/${encodeURIComponent(nick.toLowerCase())}/games/archives`)).archives; months = [...archives]; if (!archives.length) return say('У этого игрока пока нет партий.'); newest = { nick, u: archives.at(-1), n: 0, at: Date.now() }; await month(nick, true); }
   catch (e) { say(e.code === 404 ? 'Такого ника на Chess.com нет. Проверь буквы.' : 'Chess.com не ответил. Проверь интернет и попробуй ещё раз.'); }
 }
 // Chess.com отдаёт свежие партии с задержкой, поэтому при возвращении на страницу проверяем ещё раз
@@ -60,22 +63,68 @@ async function recheck(hand) {
 }
 document.addEventListener('visibilitychange', () => recheck()); $('#fresh').onclick = () => recheck(true);
 async function month(nick, first) {
-  const u = archives.pop(), { games } = await api(u); say(''); $('#fresh').hidden = false;
+  const u = archives.pop(), { games } = await api(u); loaded.set(u, games); say(''); $('#fresh').hidden = false;
   if (first) { newest.n = games.length; if (games.length) say(`Chess.com отдал партии до ${new Date(games.at(-1).end_time * 1000).toLocaleString('ru', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}. Свежая появляется не сразу. Не хочешь ждать - вставь её PGN внизу.`); }
   for (const g of games.filter(g => g.rules === 'chess' && g.pgn).reverse()) {
-    const me = g.white.username.toLowerCase() === nick.toLowerCase() ? 'white' : 'black', op = g[me === 'white' ? 'black' : 'white'], my = g[me], res = my.result === 'win' ? 'win' : op.result === 'win' ? 'loss' : 'draw', id = 'rec:' + g.uuid;
+    const { me: col, id } = card(g, nick), me = col === 'w' ? 'white' : 'black', op = g[me === 'white' ? 'black' : 'white'], my = g[me], res = my.result === 'win' ? 'win' : op.result === 'win' ? 'loss' : 'draw';
     const b = el('button', { className: 'game ' + res }, el('span', { className: 'res', textContent: { win: '+', loss: '-', draw: '=' }[res] }), el('span', {}, `${op.username} (${op.rating})`, el('small', { textContent: `${new Date(g.end_time * 1000).toLocaleString('ru', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}, ${SPEED[g.time_class] || g.time_class}, ${me === 'white' ? 'белыми' : 'чёрными'}, ${WHY[res === 'win' ? op.result : my.result] || ''}` })), el('em', { textContent: store.get(id) ? 'разобрана' : '' }));
-    b.onclick = () => open(g.pgn, me === 'white' ? 'w' : 'b', id); $('#games').append(b);
+    b.onclick = () => open(g.pgn, col, id, { ...card(g, nick), nick }); $('#games').append(b);
   }
   $('#more').hidden = !archives.length;
 }
 
+/* ---------- прошлые партии и итог ---------- */
+const plies = pgn => pgn.match(/%clk/g)?.length || +([...pgn.matchAll(/(\d+)\. /g)].at(-1)?.[1] || 0) * 2;
+/** Партия с Chess.com в коротком виде */
+function card(g, nick) { const me = g.white.username.toLowerCase() === nick.toLowerCase() ? 'w' : 'b', p = plies(g.pgn); return { id: 'rec:' + g.uuid, stat: `stat:${g.uuid}:${me}`, url: g.url, pgn: g.pgn, me, cls: g.time_class, end: g.end_time * 1000, n: me === 'w' ? Math.ceil(p / 2) : p >> 1 }; }
+/** Вставленная партия: чья она, с кем и когда. Чужие в историю не идут */
+function pasted(H, h, nick) {
+  const url = H.Link?.split('?')[0], same = url && [...loaded.values()].flat().find(g => g.url === url), low = nick.toLowerCase(), me = H.Black?.toLowerCase() === low ? 'b' : 'w', mine = !!low && [H.White, H.Black].some(x => x?.toLowerCase() === low);
+  if (same && mine) return { ...card(same, nick), nick };
+  let x = 5381; for (const c of h.map(m => m.san).join(' ')) x = (x * 33 ^ c.charCodeAt(0)) >>> 0; const id = 'rec:' + (url || 'pgn' + x.toString(36) + h.length); if (!mine) return { id, me };
+  const old = (store.get('mine:' + low) || []).find(g => g.id === id), day = Date.parse((H.EndDate || H.Date || '').replaceAll('.', '-') + 'T23:59:59'), t = base(H);
+  return { id, url, me, nick, hand: true, end: old?.end ?? Math.min(Date.now(), day || Date.now()), cls: /-BOT$/i.test(H.White + '') || /-BOT$/i.test(H.Black + '') || /\/computer\//.test(url || '') || /\bbot\b/i.test(H.Event || '') ? 'bot' : !t ? 'other' : t < 180 ? 'bullet' : t < 600 ? 'blitz' : 'rapid' };
+}
+/** До 10 партий, сыгранных раньше этой. Если в месяце мало, берём предыдущие, но не больше трёх */
+async function before(t) {
+  const hand = (store.get('mine:' + t.nick.toLowerCase()) || []).filter(g => g.F?.v === RULES), from = months.findLastIndex(u => u.split('/').slice(-2).join('-') <= new Date(t.end + 864e5).toISOString().slice(0, 7)); let all = [], pick = choose([], t.cls);
+  for (let i = from; i >= 0 && i > from - 3; i--) {
+    if (!loaded.has(months[i])) loaded.set(months[i], (await api(months[i])).games);
+    all.push(...loaded.get(months[i]).filter(g => g.rules === 'chess' && g.pgn).map(g => card(g, t.nick)));
+    pick = mix(all); if (pick.same && pick.list.length >= 10) break;
+  }
+  return from < 0 ? mix(all) : pick;
+  function mix(A) { const urls = new Set(A.map(g => g.url)); return choose([...A, ...hand.filter(g => !urls.has(g.url)).map(g => ({ ...g, n: g.F.n }))].filter(g => g.id !== t.id && g.end < t.end).sort((a, b) => b.end - a.end), t.cls); }
+}
+async function compare(g, depth) {
+  const t = g.meta, my = job, alive = () => my === job && G === g; g.F = facts(g.list, g.recs, { me: g.me, H: g.H, clock: p => seconds(g.clk[g.fens[p]]), base: base(g.H) }); g.past = []; g.note = ''; if (!t?.nick) return;
+  if (depth === DEPTH) { if (t.hand) { const k = 'mine:' + t.nick.toLowerCase(), { id, url, cls, end, me } = t; store.set(k, [...(store.get(k) || []).filter(x => x.id !== id), { id, url, cls, end, me, F: g.F }].slice(-200)); } else store.set(t.stat, g.F); }
+  const show = () => { if (alive()) box(); };
+  try {
+    const { list, same } = await before(t); if (!alive()) return;
+    const step = () => { g.past = list.map(x => ready(x, store)).filter(Boolean); g.note = g.past.length < list.length ? `Считаю прошлые партии: ${g.past.length} из ${list.length}` : ''; g.wait = !!g.note; if (!g.note && list.length >= 5) g.note = same ? `Сравнил с прошлыми партиями (${KIND[t.cls] || SPEED[t.cls] || 'похожие'}): ${list.length}.` : `${t.cls === 'bot' ? 'Партий с ботами' : 'Таких партий'} пока мало, сравнил с ${list.length} любыми.`; else if (!g.note) g.note = 'Прошлых партий пока мало, сравнивать не с чем.'; show(); };
+    step(); await fill(list, { store, depth: PAST, keep: PAST === DEPTH, alive, step });
+  } catch (e) { console.warn('история', e); g.wait = false; g.note = 'Прошлые партии не загрузились, поэтому без сравнения.'; show(); }
+}
+const KIND = { bot: 'с ботами' };
+/** Плашки итога. Обновляются на месте, пока фон досчитывает прошлые партии */
+function box() {
+  const B = $('#itog'); if (!B) return; const t = itog(G.F, G.past, G.list, G.me), to = (p, txt) => { const b = el('button', { className: 'to', textContent: txt }); b.onclick = () => go(p); return b; };
+  const col = (cls, name, a) => a.length ? [el('div', { className: 'col ' + cls }, el('h3', { textContent: name }), ...a.map(x => el('div', { className: 'tile' }, el('b', { textContent: x.now }), el('span', {}, x.label, el('small', { textContent: x.usual })))))] : [];
+  const cols = [...col('up', 'Лучше обычного', t.better), ...col('down', 'Хуже обычного', t.worse)];
+  B.replaceChildren(el('div', { className: 'verdict ' + t.head.tone }, el('span', { textContent: t.head.text }), ...(t.head.ply ? [to(t.head.ply, 'Показать ▶')] : [])),
+    ...(cols.length ? [el('div', { className: 'cols' }, ...cols)] : t.cmp ? [para('Сыграл как обычно, без сюрпризов.')] : []),
+    ...(t.advice ? [el('div', { className: 'tip' }, el('b', { textContent: 'Подтянуть' }), el('span', { textContent: t.advice }), ...(t.example ? [to(t.example.ply, `Пример: ${t.example.text} ▶`)] : []))] : []),
+    ...(G.note ? [el('p', { className: 'note' + (G.wait ? ' wait' : ''), textContent: G.note })] : []));
+}
+
 /* ---------- анализ ---------- */
-async function open(pgn, me, id) {
+async function open(pgn, me, id, meta) {
   const c = new Chess(); try { c.loadPgn(pgn); } catch { return say('Не получилось прочитать партию. Нужен полный текст PGN.'); }
   const h = c.history({ verbose: true }); if (!h.length) return say('В этой партии нет ходов.');
   const H = c.getHeaders(), clk = {}; for (const x of c.getComments()) clk[x.fen] = x.comment?.match(/%clk ([\d:]+)/)?.[1];
-  G = { id, me, H, start: h[0].before, moves: h, fens: [h[0].before, ...h.map(m => m.after)], recs: [], list: null, clk }; ply = 0; extra = null; flip = me === 'b';
+  if (!meta) { meta = pasted(H, h, $('#nick').value.trim()); id = meta.id; me = meta.me; }
+  G = { id, me, meta, H, start: h[0].before, moves: h, fens: [h[0].before, ...h.map(m => m.after)], recs: [], list: null, clk }; ply = 0; extra = null; flip = me === 'b';
   $('#home').hidden = true; $('#review').hidden = false; $('#report').replaceChildren(); $('#opening').textContent = ''; draw(); moveList(); await analyse(DEPTH);
 }
 async function analyse(depth) {
@@ -92,7 +141,7 @@ async function analyse(depth) {
     if (my !== job) return; g.recs = recs; g.took = (performance.now() - t0) / 1000; console.log('анализ', g.took.toFixed(1), 'с'); if (g.id) store.set(g.id, recs.map(r => ({ ...r, lines: r.lines.map(l => ({ ...l, pv: l.pv.slice(0, 10) })) })));
   }
   g.list = review(g.start, g.moves.map(m => m.san), g.recs, await book, g.me); if (my !== job) return;
-  $('#progress').hidden = true; $('#deeper').disabled = depth === DEEP; report(); moveList(); graph(); draw();
+  $('#progress').hidden = true; $('#deeper').disabled = depth === DEEP; report(); moveList(); graph(); compare(g, depth); draw();
 }
 
 /* ---------- доска ---------- */
@@ -140,7 +189,7 @@ function coach(r, rec, fen) {
   const B = $('#bubble'); B.scrollTop = 0;
   if (extra) { const v = rec && whiteEval(rec, fen.split(' ')[1]); return B.replaceChildren(el('h2', {}, extra.title, ...(v ? [el('span', { textContent: v.text })] : [])), para(extra.moves.slice(0, extra.at).map(m => m.san).join(' ') || 'Ходи фигурами за обе стороны, я оценю каждый ход. Соперником может сходить движок.'), ...judge(), ...(rec ? rec.over ? [para('Партия здесь окончена.')] : [para('Лучшие ходы сейчас (нажми, чтобы сыграть):'), ...rec.lines.filter(l => l.pv[0]).map(l => { const b = el('button', { className: 'line' }, el('b', { textContent: whiteEval({ lines: [l] }, fen.split(' ')[1]).text }), sans(fen, l.pv)); b.onclick = () => play(uciMove(fen, l.pv[0])); return b; })] : [para('Считаю позицию...')])); }
   if (!G.list) return B.replaceChildren(para('Смотрю партию. Листать ходы можно уже сейчас, объяснения появятся, когда досчитаю.'));
-  if (!ply) { const s = summary(G.list, G.me); return B.replaceChildren(el('h2', { textContent: 'Главное по партии' }), ...s.map(moment), ...(e => e ? [para(`Сыграл ты на ${level(e)}. Это прикидка по одной партии: насколько точнее или грязнее обычного для своего рейтинга.`)] : [])(rate(G.me))); }
+  if (!ply) { const s = summary(G.list, G.me), more = el('details', { open: !!G.more }, el('summary', { textContent: 'Подробнее' }), ...s.map(moment), ...(e => e ? [para(`Сыграл ты на ${level(e)}. Это прикидка по одной партии: насколько точнее или грязнее обычного для своего рейтинга.`)] : [])(rate(G.me))); more.ontoggle = () => { G.more = more.open; }; B.replaceChildren(el('h2', { textContent: 'Итог партии' }), el('div', { id: 'itog' }), more); return box(); }
   const v = whiteEval(rec, fen.split(' ')[1]); B.replaceChildren(el('h2', {}, icon(r.kind), `${r.san}: ${KINDS[r.kind][1].toLowerCase()}`, el('span', { textContent: r.mate ? '#' : v.text })), ...r.text.main.map(t => para(t)), ...(r.text.joke ? [para(r.text.joke, 'joke')] : []));
 }
 
@@ -207,7 +256,7 @@ clips.then(c => { if (!c && mode === 'clips') mode = 'own'; mute(); });
 $('#sound').onclick = async () => { const L = (await clips) ? ['clips', 'own', 'off'] : ['own', 'off']; mode = L[(L.indexOf(mode) + 1) % L.length]; sound = mode !== 'off'; store.set('voice', mode); hush(); mute(); if (sound) shout('sac_r'); };
 $('#who').onsubmit = e => { e.preventDefault(); const n = $('#nick').value.trim(); if (n) find(n); };
 $('#more').onclick = () => month($('#nick').value.trim()).catch(() => say('Не загрузилось, попробуй ещё раз.'));
-$('#load').onclick = () => { const t = $('#pgn').value.trim(), n = $('#nick').value.trim().toLowerCase(); if (t) open(t, n && t.toLowerCase().includes(`[black "${n}"]`) ? 'b' : 'w', null); };
+$('#load').onclick = () => { const t = $('#pgn').value.trim(); if (t) open(t); };
 // открытая вкладка сама не узнаёт, что сайт обновился: сверяем метку в index.html со своей (дома метки нет)
 const VER = new URL(import.meta.url).searchParams.get('v'); let verAt = Date.now();
 async function newer() {
