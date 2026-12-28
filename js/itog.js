@@ -1,6 +1,6 @@
 // Итог партии и сравнение с прошлыми. Чистая логика без экрана, проверяется в node.
 import { Chess } from '../vendor/chess.js';
-import { VAL, accuracy } from './brain.js?v=my7thbb5';
+import { VAL, accuracy } from './brain.js?v=my7x1i8o';
 /** Меняешь правила в facts - прибавь единицу: старые итоги пересчитаются */
 export const RULES = 1;
 export const MIN = 5, TAKE = 10, SHORT = 8;
@@ -36,15 +36,15 @@ export function facts(list, recs, { me, H, clock = () => null, base = 0 }) {
   const early = r => clock(r.ply) != null && clock(r.ply) < base * .15, worst = f => my.filter(f).sort((a, b) => b.loss - a.loss)[0]?.ply;
   const peak = Math.max(0, ...my.map(r => r.win)), low = Math.min(1, ...my.map(r => r.win));
   // слитый выигрыш: шансы были 80% и выше, а партия не выиграна
-  let won = null, turn = null, slow = false;
+  let won = null, turn = null, slow = false, first = null; // first - где упустил выигрыш, если переломный ход случился позже, уже в примерно равной позиции
   if (peak >= .8 && res && res !== 'win') {
     won = end >= .7 ? flag ? 'flag' : 'quit' : 'board';
-    if (won === 'board') { const from = my.findLastIndex(r => r.win >= .7), tail = my.slice(from), stop = tail.findIndex(r => at(r) < .5), t = (stop < 0 ? tail : tail.slice(0, stop + 1)).sort((a, b) => b.loss - a.loss)[0]; turn = t.ply; slow = t.loss < .2; }
+    if (won === 'board') { const from = my.findLastIndex(r => r.win >= .7), tail = my.slice(from), stop = tail.findIndex(r => at(r) < .5), t = (stop < 0 ? tail : tail.slice(0, stop + 1)).sort((a, b) => b.loss - a.loss)[0]; turn = t.ply; slow = t.loss < .2; if (!slow && t !== tail[0] && t.win < .6) { if (tail[0].loss >= .1) first = tail[0].ply; else slow = true; } }
   } else if (res === 'loss') { const t = [...bad].filter(r => r.win > .3).sort((a, b) => b.loss - a.loss)[0]; turn = t?.ply ?? null; }
   const timed = base > 0 && my.some(r => clock(r.ply) != null);
   const T = { hung: r => ill(r) && r.hung && VAL[r.hung] >= 3, mates: r => r.missMate, takes: r => r.missTake && !r.missMate, tac: r => r.missTactic && !r.missMate && !r.missTake, checks: r => ill(r) && checked(r, recs[r.ply]), rush: r => ill(r) && timed && early(r) };
   return {
-    v: RULES, n: my.length, res, flag, won, turn, slow, peak: round(peak), low: round(low), acc: round(accuracy(list, me) ?? 0), bad: bad.length,
+    v: RULES, n: my.length, res, flag, won, turn, first, slow, peak: round(peak), low: round(low), acc: round(accuracy(list, me) ?? 0), bad: bad.length,
     ...Object.fromEntries(Object.entries(T).map(([k, f]) => [k, is(f)])), ...(timed ? {} : { rush: null }), turnCheck: turn ? checked(list[turn - 1], recs[turn]) : false,
     ex: Object.fromEntries(Object.entries(T).map(([k, f]) => [k, worst(f)])), // самый дорогой пример каждой ошибки
     castled: my.some((r, i) => i < 10 && r.san.startsWith('O-O')),
@@ -69,6 +69,7 @@ const TIPS = {
 
 function head(F, list, me) {
   const t = F.turn && list[F.turn - 1], mv = t && name(t), P = (tone, text, ply = null) => ({ tone, text, ply });
+  if (F.won === 'board' && F.first) { const f = list[F.first - 1]; return { ...P('bad', `Выигрыш упустил ходом ${name(f)}, а партию сломал ход ${mv}.`), steps: [f, t].map(r => ({ ply: r.ply, text: name(r) })) }; }
   if (F.won === 'board') return F.slow ? P('bad', `Партия была твоя, но выигрыш утёк понемногу. Дороже всего обошёлся ход ${mv}.`, t.ply) : P('bad', `Партия была твоя, отдал её одним ходом: ${mv}.`, t.ply);
   if (F.won === 'flag') return P('bad', F.res === 'draw' ? 'Ничья по времени, хотя на доске ты выигрывал.' : 'На доске ты выигрывал, но кончилось время.');
   if (F.won === 'quit') return P('bad', F.res === 'draw' ? 'Ничья, хотя на доске ты выигрывал.' : 'Партия закончилась поражением, хотя на доске ты выигрывал.');
@@ -103,11 +104,11 @@ export function itog(F, past, list, me) {
   const top = a => { a.sort((x, y) => y.w - x.w); const b = a.length > 2 ? a.filter(x => x.label !== 'Всего ошибок') : a; return b.slice(0, 2).map(({ w, ...x }) => x); };
   // совет один: то, что решило партию, иначе самое дорогое из привычек
   let tip = null;
-  if (F.won === 'flag') tip = 'flag'; else if (F.won === 'quit') tip = 'quit'; else if (F.turnCheck) tip = F.won ? 'ahead' : 'checks';
+  if (F.won === 'flag') tip = 'flag'; else if (F.won === 'quit') tip = 'quit'; else if (F.turnCheck) tip = F.won && !F.first ? 'ahead' : 'checks';
   else {
     const s = COUNT.filter(([k]) => k !== 'bad').map(([k, , w]) => [k, w * ((F[k] || 0) + (cmp ? (usual(k) || 0) / 2 : 0)), F[k]]); if (F.n >= 10 && !F.castled) s.push(['castled', 1.5 + (cmp ? P.filter(p => !p.castled).length / N * 1.5 : 0), 1]);
     const live = s.filter(x => x[2] > 0), a = (live.length ? live : s).filter(x => x[1] > 0).sort((x, y) => y[1] - x[1])[0]; tip = a?.[0] ?? null;
   }
-  const ex = !tip || F.ex[tip] === F.turn ? null : F.ex[tip]; // ход из заголовка второй раз не показываем
+  const ex = !tip || [F.turn, F.first].includes(F.ex[tip]) ? null : F.ex[tip]; // ход из заголовка второй раз не показываем
   return { head: head(F, list, me), cmp, better: top(better), worse: top(worse), tip, advice: tip && TIPS[tip], example: ex ? { ply: ex, text: name(list[ex - 1]) } : null, count: N };
 }

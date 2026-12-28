@@ -1,9 +1,9 @@
 import { Chess } from '../vendor/chess.js';
-import { evaluate, reset, phone } from './engine.js?v=my7thbb5';
-import { trainer } from './train.js?v=my7thbb5';
-import { facts, itog, choose, seconds, base, RULES } from './itog.js?v=my7thbb5';
-import { fill, ready } from './past.js?v=my7thbb5';
-import { review, terminal, whiteEval, accuracy, gameRating, summary, KINDS } from './brain.js?v=my7thbb5';
+import { evaluate, reset, phone } from './engine.js?v=my7x1i8o';
+import { trainer } from './train.js?v=my7x1i8o';
+import { facts, itog, choose, seconds, base, RULES } from './itog.js?v=my7x1i8o';
+import { fill, ready } from './past.js?v=my7x1i8o';
+import { review, terminal, whiteEval, accuracy, gameRating, summary, KINDS } from './brain.js?v=my7x1i8o';
 const $ = s => document.querySelector(s), el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k); return e; };
 const store = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { const put = () => localStorage.setItem(k, JSON.stringify(v)); try { put(); } catch { for (const x of spare(k)) { localStorage.removeItem(x); try { return put(); } catch {} } } } };
 // место кончилось: какие разборы выкинуть. Вставленные вручную партии трогаем последними
@@ -22,7 +22,7 @@ async function locked() {
   const k = store.get('key'); if (!k || !globalThis.crypto?.subtle) return null;
   const raw = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
   try {
-    const r = await fetch('voice.bin?v=my7thbb5'); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()), key = await crypto.subtle.importKey('raw', raw(k), 'AES-GCM', false, ['decrypt']);
+    const r = await fetch('voice.bin?v=my7x1i8o'); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()), key = await crypto.subtle.importKey('raw', raw(k), 'AES-GCM', false, ['decrypt']);
     const v = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12))));
     return Object.fromEntries(Object.entries(v).map(([n, a]) => [n, a.map(t => URL.createObjectURL(new Blob([raw(t)], { type: 'audio/mpeg' })))]));
   } catch { return null; }
@@ -138,7 +138,7 @@ function box() {
   const B = $('#itog'); if (!B) return; const t = itog(G.F, G.past, G.list, G.me), to = (p, txt) => { const b = el('button', { className: 'to', textContent: txt }); b.onclick = () => go(p); return b; };
   const col = (cls, name, a) => a.length ? [el('div', { className: 'col ' + cls }, el('h3', { textContent: name }), ...a.map(x => el('div', { className: 'tile' }, el('b', { textContent: x.now }), el('span', {}, x.label, el('small', { textContent: x.usual })))))] : [];
   const cols = [...col('up', 'Лучше обычного', t.better), ...col('down', 'Хуже обычного', t.worse)];
-  B.replaceChildren(el('div', { className: 'verdict ' + t.head.tone }, el('span', { textContent: t.head.text }), ...(t.head.ply ? [to(t.head.ply, 'Показать ▶')] : [])),
+  B.replaceChildren(el('div', { className: 'verdict ' + t.head.tone }, el('span', { textContent: t.head.text }), ...(t.head.steps || []).map(s => to(s.ply, s.text + ' ▶')), ...(t.head.ply ? [to(t.head.ply, 'Показать ▶')] : [])),
     ...(cols.length ? [el('div', { className: 'cols' }, ...cols)] : t.cmp ? [para('Сыграл как обычно, без сюрпризов.')] : []),
     ...(t.advice ? [el('div', { className: 'tip' }, el('b', { textContent: 'Подтянуть' }), el('span', { textContent: t.advice }), ...(t.example ? [to(t.example.ply, `Пример: ${t.example.text} ▶`)] : []))] : []),
     ...(G.note ? [el('p', { className: 'note' + (G.wait ? ' wait' : ''), textContent: G.note })] : []));
