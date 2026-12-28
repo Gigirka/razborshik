@@ -1,11 +1,11 @@
 // Прошлые партии: досчитывает их в фоне и отдаёт короткие итоги
 import { Chess } from '../vendor/chess.js';
-import { evaluate } from './engine.js?v=my7s7s55';
-import { terminal } from './brain.js?v=my7s7s55';
-import { RULES } from './itog.js?v=my7s7s55';
+import { evaluate } from './engine.js?v=my7thbb5';
+import { terminal } from './brain.js?v=my7thbb5';
+import { RULES } from './itog.js?v=my7thbb5';
 let W, seq = 0; const wait = new Map(), half = new Map(); // half - недосчитанные партии: открыл другую, а посчитанное не пропало
 function ask(msg) {
-  if (!W) { W = new Worker(new URL('./past-worker.js?v=my7s7s55', import.meta.url), { type: 'module' }); W.onmessage = ({ data }) => { const w = wait.get(data.n); wait.delete(data.n); data.e ? w.bad(new Error(data.e)) : w.ok(data.r); }; W.onerror = e => { for (const w of wait.values()) w.bad(new Error(e.message || 'поток не запустился')); wait.clear(); }; }
+  if (!W) { W = new Worker(new URL('./past-worker.js?v=my7thbb5', import.meta.url), { type: 'module' }); W.onmessage = ({ data }) => { const w = wait.get(data.n); wait.delete(data.n); data.e ? w.bad(new Error(data.e)) : w.ok(data.r); }; W.onerror = e => { for (const w of wait.values()) w.bad(new Error(e.message || 'поток не запустился')); wait.clear(); }; }
   return new Promise((ok, bad) => { const n = ++seq; wait.set(n, { ok, bad }); W.postMessage({ n, ...msg }); });
 }
 const slim = recs => recs.map(r => ({ ...r, lines: r.lines.map(l => ({ ...l, pv: l.pv.slice(0, 10) })) }));
