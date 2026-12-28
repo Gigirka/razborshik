@@ -1,6 +1,6 @@
 // Итог партии и сравнение с прошлыми. Чистая логика без экрана, проверяется в node.
 import { Chess } from '../vendor/chess.js';
-import { VAL, accuracy } from './brain.js?v=my7qd99j';
+import { VAL, accuracy } from './brain.js?v=my7s7s55';
 /** Меняешь правила в facts - прибавь единицу: старые итоги пересчитаются */
 export const RULES = 1;
 export const MIN = 5, TAKE = 10, SHORT = 8;

@@ -1,11 +1,13 @@
 import { Chess } from '../vendor/chess.js';
-import { evaluate, reset, phone } from './engine.js?v=my7qd99j';
-import { trainer } from './train.js?v=my7qd99j';
-import { facts, itog, choose, seconds, base, RULES } from './itog.js?v=my7qd99j';
-import { fill, ready } from './past.js?v=my7qd99j';
-import { review, terminal, whiteEval, accuracy, gameRating, summary, KINDS } from './brain.js?v=my7qd99j';
+import { evaluate, reset, phone } from './engine.js?v=my7s7s55';
+import { trainer } from './train.js?v=my7s7s55';
+import { facts, itog, choose, seconds, base, RULES } from './itog.js?v=my7s7s55';
+import { fill, ready } from './past.js?v=my7s7s55';
+import { review, terminal, whiteEval, accuracy, gameRating, summary, KINDS } from './brain.js?v=my7s7s55';
 const $ = s => document.querySelector(s), el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k); return e; };
-const store = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { const put = () => localStorage.setItem(k, JSON.stringify(v)); try { put(); } catch { Object.keys(localStorage).filter(x => x.startsWith('rec:') && x !== k).slice(0, 20).forEach(x => localStorage.removeItem(x)); try { put(); } catch {} } } };
+const store = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { const put = () => localStorage.setItem(k, JSON.stringify(v)); try { put(); } catch { for (const x of spare(k)) { localStorage.removeItem(x); try { return put(); } catch {} } } } };
+// место кончилось: какие разборы выкинуть. Вставленные вручную партии трогаем последними
+function spare(k) { const keys = Object.keys(localStorage), keep = new Set(keys.filter(x => x.startsWith('pgn:')).flatMap(x => (store.get(x) || []).map(g => g.id))), a = keys.filter(x => x.startsWith('rec:') && x !== k); return [...a.filter(x => !keep.has(x)), ...a.filter(x => keep.has(x))]; }
 const DEPTH = phone ? 14 : 18, DEEP = phone ? 18 : 23, PAST = 14; // прошлым партиям для сравнения хватает 14: в 8 раз быстрее, чем 18, а ошибки находятся те же
 let G = null, ply = 0, flip = false, extra = null, sel = null, archives = [], months = [], job = 0;
 const loaded = new Map(); // адрес месяца -> партии
@@ -20,7 +22,7 @@ async function locked() {
   const k = store.get('key'); if (!k || !globalThis.crypto?.subtle) return null;
   const raw = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
   try {
-    const r = await fetch('voice.bin?v=my7qd99j'); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()), key = await crypto.subtle.importKey('raw', raw(k), 'AES-GCM', false, ['decrypt']);
+    const r = await fetch('voice.bin?v=my7s7s55'); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()), key = await crypto.subtle.importKey('raw', raw(k), 'AES-GCM', false, ['decrypt']);
     const v = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12))));
     return Object.fromEntries(Object.entries(v).map(([n, a]) => [n, a.map(t => URL.createObjectURL(new Blob([raw(t)], { type: 'audio/mpeg' })))]));
   } catch { return null; }
@@ -51,7 +53,7 @@ const SPEED = { blitz: 'блиц', bullet: 'пуля', rapid: 'рапид', dail
 const say = t => { $('#msg').textContent = t; };
 async function api(u) { const r = await fetch(u + '?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw Object.assign(new Error('api'), { code: r.status }); return r.json(); }
 async function find(nick) {
-  store.set('nick', nick); $('#games').replaceChildren(); $('#more').hidden = true; say('Ищу партии...');
+  store.set('nick', nick); handList(); $('#games').replaceChildren(); $('#more').hidden = true; say('Ищу партии...');
   try { archives = (await api(`https://api.chess.com/pub/player/${encodeURIComponent(nick.toLowerCase())}/games/archives`)).archives; months = [...archives]; if (!archives.length) return say('У этого игрока пока нет партий.'); newest = { nick, u: archives.at(-1), n: 0, at: Date.now() }; await month(nick, true); }
   catch (e) { say(e.code === 404 ? 'Такого ника на Chess.com нет. Проверь буквы.' : 'Chess.com не ответил. Проверь интернет и попробуй ещё раз.'); }
 }
@@ -63,14 +65,38 @@ async function recheck(hand) {
 }
 document.addEventListener('visibilitychange', () => recheck()); $('#fresh').onclick = () => recheck(true);
 async function month(nick, first) {
-  const u = archives.pop(), { games } = await api(u); loaded.set(u, games); say(''); $('#fresh').hidden = false;
+  const u = archives.pop(), { games } = await api(u); loaded.set(u, games); settle(nick, games); say(''); $('#fresh').hidden = false;
   if (first) { newest.n = games.length; if (games.length) say(`Chess.com отдал партии до ${new Date(games.at(-1).end_time * 1000).toLocaleString('ru', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}. Свежая появляется не сразу. Не хочешь ждать - вставь её PGN внизу.`); }
   for (const g of games.filter(g => g.rules === 'chess' && g.pgn).reverse()) {
     const { me: col, id } = card(g, nick), me = col === 'w' ? 'white' : 'black', op = g[me === 'white' ? 'black' : 'white'], my = g[me], res = my.result === 'win' ? 'win' : op.result === 'win' ? 'loss' : 'draw';
-    const b = el('button', { className: 'game ' + res }, el('span', { className: 'res', textContent: { win: '+', loss: '-', draw: '=' }[res] }), el('span', {}, `${op.username} (${op.rating})`, el('small', { textContent: `${new Date(g.end_time * 1000).toLocaleString('ru', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}, ${SPEED[g.time_class] || g.time_class}, ${me === 'white' ? 'белыми' : 'чёрными'}, ${WHY[res === 'win' ? op.result : my.result] || ''}` })), el('em', { textContent: store.get(id) ? 'разобрана' : '' }));
+    const b = row(res, `${op.username} (${op.rating})`, `${new Date(g.end_time * 1000).toLocaleString('ru', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}, ${SPEED[g.time_class] || g.time_class}, ${me === 'white' ? 'белыми' : 'чёрными'}, ${WHY[res === 'win' ? op.result : my.result] || ''}`, id);
     b.onclick = () => open(g.pgn, col, id, { ...card(g, nick), nick }); $('#games').append(b);
   }
   $('#more').hidden = !archives.length;
+}
+
+const row = (res, name, info, id) => el('button', { className: 'game ' + res }, el('span', { className: 'res', textContent: { win: '+', loss: '-', draw: '=' }[res] || '?' }), el('span', {}, name, el('small', { textContent: info })), el('em', { textContent: store.get(id) ? 'разобрана' : '' }));
+
+/* ---------- мои вставленные партии: pgn:ник -> [{ id, url, me, end, cls, op, res, pgn }], свежие первыми ---------- */
+const handKey = nick => 'pgn:' + nick.toLowerCase(), hands = nick => store.get(handKey(nick)) || []; let allHands = false;
+function keepHand({ id, url, me, nick, end, cls }, H, pgn) {
+  const [name, elo] = me === 'w' ? [H.Black, H.BlackElo] : [H.White, H.WhiteElo], res = H.Result === '1/2-1/2' ? 'draw' : H.Result === '1-0' ? (me === 'w' ? 'win' : 'loss') : H.Result === '0-1' ? (me === 'b' ? 'win' : 'loss') : 'open';
+  store.set(handKey(nick), [{ id, url, me, end, cls, op: (name || 'Соперник') + (+elo ? ` (${elo})` : ''), res, pgn }, ...hands(nick).filter(x => x.id !== id)].sort((a, b) => b.end - a.end).slice(0, 100));
+}
+function dropHand(nick, id) { store.set(handKey(nick), hands(nick).filter(x => x.id !== id)); localStorage.removeItem(id); }
+/** Chess.com наконец отдал вставленную партию: убираем её из своих, а готовый разбор переносим */
+function settle(nick, games) {
+  for (const x of hands(nick)) { const g = x.url && games.find(y => y.url === x.url); if (!g) continue; const to = 'rec:' + g.uuid, recs = store.get(x.id); dropHand(nick, x.id); if (recs && !store.get(to)) store.set(to, recs); }
+  handList();
+}
+function handList() {
+  const nick = store.get('nick') || '', a = nick ? hands(nick) : [], some = allHands ? a : a.slice(0, 5); $('#mine').hidden = !a.length;
+  $('#mine').replaceChildren(el('h2', { textContent: 'Мои вставленные партии' }), ...some.map(x => {
+    const b = row(x.res, x.op, [new Date(x.end).toLocaleString('ru', { day: 'numeric', month: 'long' }), x.cls === 'bot' ? 'бот' : SPEED[x.cls], x.me === 'w' ? 'белыми' : 'чёрными', x.res === 'open' && 'не доиграна'].filter(Boolean).join(', '), x.id), del = el('button', { className: 'del plain', textContent: '✕', title: 'Убрать из списка', ariaLabel: `Убрать партию: ${x.op}` });
+    b.onclick = () => open(x.pgn, x.me, x.id, { id: x.id, url: x.url, me: x.me, nick, hand: true, end: x.end, cls: x.cls });
+    del.onclick = () => { if (!confirm(`Убрать партию с ${x.op} из списка?`)) return; dropHand(nick, x.id); const k = 'mine:' + nick.toLowerCase(); store.set(k, (store.get(k) || []).filter(y => y.id !== x.id)); handList(); };
+    return el('div', { className: 'hand' }, b, del);
+  }), ...(a.length > 5 ? [Object.assign(el('button', { className: 'plain', textContent: allHands ? 'Свернуть' : `Показать все (${a.length})` }), { onclick: () => { allHands = !allHands; handList(); } })] : []));
 }
 
 /* ---------- прошлые партии и итог ---------- */
@@ -82,7 +108,7 @@ function pasted(H, h, nick) {
   const url = H.Link?.split('?')[0], same = url && [...loaded.values()].flat().find(g => g.url === url), low = nick.toLowerCase(), me = H.Black?.toLowerCase() === low ? 'b' : 'w', mine = !!low && [H.White, H.Black].some(x => x?.toLowerCase() === low);
   if (same && mine) return { ...card(same, nick), nick };
   let x = 5381; for (const c of h.map(m => m.san).join(' ')) x = (x * 33 ^ c.charCodeAt(0)) >>> 0; const id = 'rec:' + (url || 'pgn' + x.toString(36) + h.length); if (!mine) return { id, me };
-  const old = (store.get('mine:' + low) || []).find(g => g.id === id), day = Date.parse((H.EndDate || H.Date || '').replaceAll('.', '-') + 'T23:59:59'), t = base(H);
+  const old = [...hands(low), ...(store.get('mine:' + low) || [])].find(g => g.id === id), day = Date.parse((H.EndDate || H.Date || '').replaceAll('.', '-') + 'T23:59:59'), t = base(H);
   return { id, url, me, nick, hand: true, end: old?.end ?? Math.min(Date.now(), day || Date.now()), cls: /-BOT$/i.test(H.White + '') || /-BOT$/i.test(H.Black + '') || /\/computer\//.test(url || '') || /\bbot\b/i.test(H.Event || '') ? 'bot' : !t ? 'other' : t < 180 ? 'bullet' : t < 600 ? 'blitz' : 'rapid' };
 }
 /** До 10 партий, сыгранных раньше этой. Если в месяце мало, берём предыдущие, но не больше трёх */
@@ -123,7 +149,7 @@ async function open(pgn, me, id, meta) {
   const c = new Chess(); try { c.loadPgn(pgn); } catch { return say('Не получилось прочитать партию. Нужен полный текст PGN.'); }
   const h = c.history({ verbose: true }); if (!h.length) return say('В этой партии нет ходов.');
   const H = c.getHeaders(), clk = {}; for (const x of c.getComments()) clk[x.fen] = x.comment?.match(/%clk ([\d:]+)/)?.[1];
-  if (!meta) { meta = pasted(H, h, $('#nick').value.trim()); id = meta.id; me = meta.me; }
+  if (!meta) { meta = pasted(H, h, $('#nick').value.trim()); id = meta.id; me = meta.me; if (meta.hand) { keepHand(meta, H, pgn); $('#pgn').value = ''; } }
   G = { id, me, meta, H, start: h[0].before, moves: h, fens: [h[0].before, ...h.map(m => m.after)], recs: [], list: null, clk }; ply = 0; extra = null; flip = me === 'b';
   $('#home').hidden = true; $('#review').hidden = false; $('#report').replaceChildren(); $('#opening').textContent = ''; draw(); moveList(); await analyse(DEPTH);
 }
@@ -247,7 +273,7 @@ $('#board').onclick = e => {
 const key = () => { const m = G.list?.find(r => r.ply > ply && ['brilliant', 'great', 'miss', 'blunder', 'mistake'].includes(r.kind)); go(m ? m.ply : G.fens.length - 1); };
 document.querySelector('nav').onclick = e => { const g = e.target.dataset.go; if (g === 'first') go(0); if (g === 'prev') extra ? step(-1) : go(ply - 1); if (g === 'next') extra ? step(1) : go(ply + 1); if (g === 'key') key(); };
 addEventListener('keydown', e => { if ($('#review').hidden || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; if (study.on) { if (e.key === 'ArrowRight') study.next(); return; } const f = { ArrowLeft: () => extra ? step(-1) : go(ply - 1), ArrowRight: () => extra ? step(1) : go(ply + 1), ArrowUp: () => go(0), ArrowDown: key, Escape: () => $('#leave').click() }[e.key]; if (f) { e.preventDefault(); f(); } });
-$('#back').onclick = () => { if (study.on) return study.list(); setTimeout(recheck); job++; reset(); hush(); G = null; extra = null; $('#review').hidden = true; $('#home').hidden = false; };
+$('#back').onclick = () => { if (study.on) return study.list(); setTimeout(recheck); job++; reset(); hush(); G = null; extra = null; handList(); $('#review').hidden = true; $('#home').hidden = false; };
 $('#flip').onclick = () => { flip = !flip; study.on ? study.draw() : draw(); };
 const study = trainer({ $, el, para, store, paint, gauge, shout, hush, click, sparks, turn: f => { flip = f; } });
 $('#learn').onclick = () => { hush(); study.list(); };
