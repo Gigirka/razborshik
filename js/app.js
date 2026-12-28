@@ -1,9 +1,9 @@
 import { Chess } from '../vendor/chess.js';
-import { evaluate, reset, phone } from './engine.js?v=my6elbpt';
-import { trainer } from './train.js?v=my6elbpt';
-import { facts, itog, choose, seconds, base, RULES } from './itog.js?v=my6elbpt';
-import { fill, ready } from './past.js?v=my6elbpt';
-import { review, terminal, whiteEval, accuracy, gameRating, summary, KINDS } from './brain.js?v=my6elbpt';
+import { evaluate, reset, phone } from './engine.js?v=my7an0t7';
+import { trainer } from './train.js?v=my7an0t7';
+import { facts, itog, choose, seconds, base, RULES } from './itog.js?v=my7an0t7';
+import { fill, ready } from './past.js?v=my7an0t7';
+import { review, terminal, whiteEval, accuracy, gameRating, summary, KINDS } from './brain.js?v=my7an0t7';
 const $ = s => document.querySelector(s), el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k); return e; };
 const store = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { const put = () => localStorage.setItem(k, JSON.stringify(v)); try { put(); } catch { Object.keys(localStorage).filter(x => x.startsWith('rec:') && x !== k).slice(0, 20).forEach(x => localStorage.removeItem(x)); try { put(); } catch {} } } };
 const DEPTH = phone ? 14 : 18, DEEP = phone ? 18 : 23, PAST = 14; // прошлым партиям для сравнения хватает 14: в 8 раз быстрее, чем 18, а ошибки находятся те же
@@ -20,7 +20,7 @@ async function locked() {
   const k = store.get('key'); if (!k || !globalThis.crypto?.subtle) return null;
   const raw = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
   try {
-    const r = await fetch('voice.bin?v=my6elbpt'); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()), key = await crypto.subtle.importKey('raw', raw(k), 'AES-GCM', false, ['decrypt']);
+    const r = await fetch('voice.bin?v=my7an0t7'); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()), key = await crypto.subtle.importKey('raw', raw(k), 'AES-GCM', false, ['decrypt']);
     const v = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12))));
     return Object.fromEntries(Object.entries(v).map(([n, a]) => [n, a.map(t => URL.createObjectURL(new Blob([raw(t)], { type: 'audio/mpeg' })))]));
   } catch { return null; }
