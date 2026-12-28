@@ -130,13 +130,18 @@ export function review(startFen, sans, recs, book = {}, me = 'w') {
     const recapture = prev?.captured && prev.to === m.to;
     // соперник только что зевнул, и партия перевернулась
     const gift = prevLoss > 0.1 || ['mistake', 'miss', 'blunder'].includes(out.at(-1)?.kind);
-    const turned = prevLoss >= 0.3 && w0 >= 0.7 && w0 - prevLoss < 0.7;
+    const turned = prevLoss >= 0.22 && w0 >= 0.7 && w0 - prevLoss < 0.7;
+    // сам поставил фигуру под бой, и это работает: Chess.com даёт «!!», даже если выигрывал и другой ход. Но партия ещё не решена совсем, фигура до хода не висела, и материал возвращается с прибылью
+    const brave = sac && sac.square === m.to && !m.promotion && loss <= 0.05 && w0 <= 0.98 && w1 >= 0.8 && !hungBefore.some(h => h.square === m.from) && walk(after, b.lines[0].pv, turn).diff > 0;
+    // был мат за один-три хода, а теперь его нет или он намного дальше
+    const slip = !isTop && loss <= 0.1 && top.mate > 0 && top.mate <= 3 && !c.isCheckmate() && !(b.lines[0].mate < 0 && -b.lines[0].mate - top.mate + 1 < 3);
     let kind, punish = false;
     if (inBook && loss < 0.1) kind = 'book';
-    else if (bold && loss <= 0.02 && w1 >= 0.45 && alt < (turned ? 0.96 : 0.9) && legal > 1 && hungBefore.filter(h => h.gain >= 2).length < 2) { kind = 'brilliant'; sac = bold; } // две фигуры под боем - это не жертва, одну всё равно отдавать
+    else if (bold && (brave || loss <= 0.02) && w1 >= 0.45 && (brave || alt < (turned ? 0.96 : 0.9)) && legal > 1 && hungBefore.filter(h => h.gain >= 2).length < 2) { kind = 'brilliant'; sac = bold; } // две фигуры под боем - это не жертва, одну всё равно отдавать
     else if (legal === 1) kind = 'forced';
-    else if (isTop && turned && legal > 1 && !c.isCheckmate()) { kind = 'great'; punish = true; } // так ставит Chess.com: соперник зевнул, партия перевернулась, и ты сразу наказал
+    else if ((isTop || loss <= 0.015) && turned && legal > 1 && !c.isCheckmate()) { kind = 'great'; punish = true; } // так ставит Chess.com: соперник зевнул, партия перевернулась, и ты сразу наказал
     else if (isTop && second && (w0 - alt >= 0.15 || (w0 - alt >= 0.1 && alt < 0.7)) && w1 >= 0.4 && !recapture) kind = 'great'; // любой другой ход был бы уже ошибкой, и партия ещё не выиграна
+    else if (slip) kind = 'miss';
     else if (loss <= 0.0005) kind = 'best';
     else if (loss <= 0.02) kind = 'excellent';
     else if (loss <= 0.05) kind = 'good';

@@ -1,9 +1,9 @@
 import { Chess } from '../vendor/chess.js';
-import { evaluate, reset, phone } from './engine.js?v=my7an0t7';
-import { trainer } from './train.js?v=my7an0t7';
-import { facts, itog, choose, seconds, base, RULES } from './itog.js?v=my7an0t7';
-import { fill, ready } from './past.js?v=my7an0t7';
-import { review, terminal, whiteEval, accuracy, gameRating, summary, KINDS } from './brain.js?v=my7an0t7';
+import { evaluate, reset, phone } from './engine.js?v=my7qd99j';
+import { trainer } from './train.js?v=my7qd99j';
+import { facts, itog, choose, seconds, base, RULES } from './itog.js?v=my7qd99j';
+import { fill, ready } from './past.js?v=my7qd99j';
+import { review, terminal, whiteEval, accuracy, gameRating, summary, KINDS } from './brain.js?v=my7qd99j';
 const $ = s => document.querySelector(s), el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k); return e; };
 const store = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { const put = () => localStorage.setItem(k, JSON.stringify(v)); try { put(); } catch { Object.keys(localStorage).filter(x => x.startsWith('rec:') && x !== k).slice(0, 20).forEach(x => localStorage.removeItem(x)); try { put(); } catch {} } } };
 const DEPTH = phone ? 14 : 18, DEEP = phone ? 18 : 23, PAST = 14; // прошлым партиям для сравнения хватает 14: в 8 раз быстрее, чем 18, а ошибки находятся те же
@@ -20,7 +20,7 @@ async function locked() {
   const k = store.get('key'); if (!k || !globalThis.crypto?.subtle) return null;
   const raw = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
   try {
-    const r = await fetch('voice.bin?v=my7an0t7'); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()), key = await crypto.subtle.importKey('raw', raw(k), 'AES-GCM', false, ['decrypt']);
+    const r = await fetch('voice.bin?v=my7qd99j'); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()), key = await crypto.subtle.importKey('raw', raw(k), 'AES-GCM', false, ['decrypt']);
     const v = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12))));
     return Object.fromEntries(Object.entries(v).map(([n, a]) => [n, a.map(t => URL.createObjectURL(new Blob([raw(t)], { type: 'audio/mpeg' })))]));
   } catch { return null; }
@@ -246,7 +246,7 @@ $('#board').onclick = e => {
 };
 const key = () => { const m = G.list?.find(r => r.ply > ply && ['brilliant', 'great', 'miss', 'blunder', 'mistake'].includes(r.kind)); go(m ? m.ply : G.fens.length - 1); };
 document.querySelector('nav').onclick = e => { const g = e.target.dataset.go; if (g === 'first') go(0); if (g === 'prev') extra ? step(-1) : go(ply - 1); if (g === 'next') extra ? step(1) : go(ply + 1); if (g === 'key') key(); };
-addEventListener('keydown', e => { if ($('#review').hidden || /INPUT|TEXTAREA/.test(e.target.tagName)) return; if (study.on) { if (e.key === 'ArrowRight') study.next(); return; } const f = { ArrowLeft: () => extra ? step(-1) : go(ply - 1), ArrowRight: () => extra ? step(1) : go(ply + 1), ArrowUp: () => go(0), ArrowDown: key, Escape: () => $('#leave').click() }[e.key]; if (f) { e.preventDefault(); f(); } });
+addEventListener('keydown', e => { if ($('#review').hidden || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; if (study.on) { if (e.key === 'ArrowRight') study.next(); return; } const f = { ArrowLeft: () => extra ? step(-1) : go(ply - 1), ArrowRight: () => extra ? step(1) : go(ply + 1), ArrowUp: () => go(0), ArrowDown: key, Escape: () => $('#leave').click() }[e.key]; if (f) { e.preventDefault(); f(); } });
 $('#back').onclick = () => { if (study.on) return study.list(); setTimeout(recheck); job++; reset(); hush(); G = null; extra = null; $('#review').hidden = true; $('#home').hidden = false; };
 $('#flip').onclick = () => { flip = !flip; study.on ? study.draw() : draw(); };
 const study = trainer({ $, el, para, store, paint, gauge, shout, hush, click, sparks, turn: f => { flip = f; } });

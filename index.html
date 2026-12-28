@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#302e2b"><meta name="referrer" content="no-referrer">
-<title>Разборщик</title><link rel="icon" href="pieces/wN.svg"><link rel="stylesheet" href="style.css?v=my7an0t7"></head>
+<title>Разборщик</title><link rel="icon" href="pieces/wN.svg"><link rel="stylesheet" href="style.css?v=my7qd99j"></head>
 <body>
 <button id="update" hidden>Вышла новая версия, обновить</button>
 <main id="home">
@@ -9,7 +9,7 @@
   <button id="learn">🎓 Тренажёр дебютов<small>Что делать в начале партии и зачем. Плюс итальянка, Alien Gambit и дебют за чёрных</small></button>
   <p id="msg" role="status"></p><button id="fresh" class="plain" hidden>⟳ Проверить новые</button><div id="games"></div><button id="more" class="plain" hidden>Показать месяц раньше</button>
   <details><summary>Вставить партию текстом (PGN)</summary><textarea id="pgn" rows="5" aria-label="PGN партии"></textarea><button id="load" class="plain">Разобрать</button></details>
-  <p id="ver">Версия от 28 декабря в 14:09</p>
+  <p id="ver">Версия от 28 декабря в 21:29</p>
 </main>
 <main id="study" hidden></main>
 <main id="review" hidden>
@@ -21,6 +21,7 @@
   <section id="right">
     <header><button id="back" class="plain">← К партиям</button><span id="opening"></span><button id="sound" class="plain" aria-label="Озвучка"></button><button id="flip" class="plain" aria-label="Перевернуть доску">⇅</button></header>
     <div id="progress"><div><i></i></div><span></span></div>
+    <label id="switch">Вариант<select id="variant"></select></label>
     <div id="coach"><img src="pieces/bN.svg" alt=""><div id="bubble"></div></div>
     <div id="actions"><button id="try">🔍 Свои ходы</button><button id="show">Показать лучший</button><button id="punish">Чем накажут</button><button id="deeper" title="Пересчитать всю партию медленнее и точнее. Значки у спорных ходов могут поменяться">Пересчитать точнее</button><button id="leave" hidden>Вернуться к партии</button></div>
     <div id="drill"></div>
@@ -29,4 +30,4 @@
     <nav><button data-go="first" aria-label="В начало">⏮</button><button data-go="prev" aria-label="Назад">◀</button><button data-go="next" aria-label="Вперёд">▶</button><button data-go="key" title="Следующий важный момент">Важный ⏭</button></nav>
   </section>
 </main>
-<script type="module" src="js/app.js?v=my7an0t7"></script></body></html>
+<script type="module" src="js/app.js?v=my7qd99j"></script></body></html>
